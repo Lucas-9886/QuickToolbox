@@ -1,0 +1,63 @@
+// 纯函数工具：时间格式化、防抖、文本处理
+
+/** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 HH:mm / MM-DD HH:mm / YYYY-MM-DD */
+export function formatTime(ts: number, now: number = Date.now()): string {
+  if (!ts) return "";
+  const diff = Math.max(0, now - ts);
+  const min = 60_000;
+  const hour = 60 * min;
+  const day = 24 * hour;
+  if (diff < min) return "刚刚";
+  if (diff < hour) return `${Math.floor(diff / min)} 分钟前`;
+  if (diff < day) return `${Math.floor(diff / hour)} 小时前`;
+  const d = new Date(ts);
+  const nowD = new Date(now);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (diff < 2 * day) return `昨天 ${hm}`;
+  if (d.getFullYear() === nowD.getFullYear()) {
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
+  }
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function formatClock(ts: number): string {
+  const d = new Date(ts);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function pad(n: number): string {
+  return n < 10 ? `0${n}` : `${n}`;
+}
+
+/** 单行截断 */
+export function oneLine(text: string, max: number): string {
+  const s = text.replace(/\s+/g, " ").trim();
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+}
+
+/** 本地语种猜测（仅用于界面提示，真正翻译由后端检测） */
+export function guessLang(text: string): "zh-CN" | "en" {
+  const cjk = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
+  const letters = (text.match(/[a-zA-Z]/g) ?? []).length;
+  if (cjk === 0) return "en";
+  return cjk * 5 >= Math.max(1, cjk + letters) ? "zh-CN" : "en";
+}
+
+export function langName(code: string): string {
+  if (code.startsWith("zh")) return "中文";
+  if (code.startsWith("en")) return "英文";
+  return code;
+}
+
+export function debounce<A extends unknown[]>(fn: (...args: A) => void, wait: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wrapped = (...args: A) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), wait);
+  };
+  wrapped.cancel = () => {
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+  };
+  return wrapped;
+}
