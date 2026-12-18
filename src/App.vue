@@ -11,6 +11,11 @@ import { PLUGINS } from "@/plugins/registry";
 import ClipboardView from "@/plugins/clipboard/ClipboardView.vue";
 import NotesView from "@/plugins/notes/NotesView.vue";
 import TranslateView from "@/plugins/translator/TranslateView.vue";
+import CalculatorView from "@/plugins/calculator/CalculatorView.vue";
+import TimestampView from "@/plugins/timestamp/TimestampView.vue";
+import CodecView from "@/plugins/codec/CodecView.vue";
+import JsonView from "@/plugins/json/JsonView.vue";
+import PasswordView from "@/plugins/password/PasswordView.vue";
 import HomeView from "@/views/HomeView.vue";
 
 // 同一份前端代码同时服务「主面板」与「桌面置顶便签窗」：
@@ -42,7 +47,7 @@ const currentTitle = computed(() => {
 });
 
 const isPluginId = (v: unknown): v is PluginId =>
-  v === "home" || v === "clipboard" || v === "notes" || v === "translator";
+  v === "home" || PLUGINS.some((p) => p.id === v);
 
 function openPlugin(id: PluginId) {
   if (id === "clipboard") clipboardQuery.value = undefined;
@@ -186,7 +191,16 @@ onBeforeUnmount(() => {
         />
         <ClipboardView v-else-if="active === 'clipboard'" :initial-query="clipboardQuery" />
         <NotesView v-else-if="active === 'notes'" :initial-note-id="notesTarget" />
-        <TranslateView v-else :key="translateSeq" :initial-text="translatePrefill" />
+        <TranslateView
+          v-else-if="active === 'translator'"
+          :key="translateSeq"
+          :initial-text="translatePrefill"
+        />
+        <CalculatorView v-else-if="active === 'calculator'" />
+        <TimestampView v-else-if="active === 'timestamp'" />
+        <CodecView v-else-if="active === 'codec'" />
+        <JsonView v-else-if="active === 'json'" />
+        <PasswordView v-else-if="active === 'password'" />
       </section>
     </div>
 

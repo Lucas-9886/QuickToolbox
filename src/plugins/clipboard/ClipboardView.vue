@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import Icon from "@/components/Icon.vue";
 import { api, errText } from "@/core/api";
@@ -17,6 +17,14 @@ const imgCache = reactive<Record<string, string>>({});
 const confirmClear = ref(false);
 let confirmTimer: ReturnType<typeof setTimeout> | undefined;
 let unlisten: UnlistenFn | undefined;
+
+// ---- 图片灯箱（放大预览） ----
+const lightbox = ref<ClipItem | null>(null);
+const zoom = ref(1);
+const offset = reactive({ x: 0, y: 0 });
+const dragging = ref(false);
+let dragStart = { x: 0, y: 0, ox: 0, oy: 0 };
+const zoomPct = computed(() => `${Math.round(zoom.value * 100)}%`);
 
 const TABS: { id: ClipboardKindFilter; label: string }[] = [
   { id: "all", label: "全部" },
@@ -85,6 +93,7 @@ async function toggleStar(it: ClipItem) {
 async function removeItem(it: ClipItem) {
   try {
     await api.clipboardDelete(it.id);
+    if (lightbox.value?.id === it.id) closePreview();
     toast("已删除");
     await load();
   } catch (e) {
@@ -102,10 +111,109 @@ async function onClearClick() {
   confirmClear.value = false;
   try {
     const removed = await api.clipboardClear(true);
+    if (lightbox.value && !items.value.some((it) => it.id === lightbox.value?.id && it.pinned)) closePreview();
     toast(removed > 0 ? `已清空 ${removed} 条（收藏保留）` : "没有可清空的条目");
     await load();
   } catch (e) {
     toast(errText(e), "error");
+  }
+}
+
+// ---------------------------- 灯箱交互 ----------------------------
+
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+async function openPreview(it: ClipItem) {
+  if (it.kind !== "image") return;
+  if (!imgCache[it.id]) {
+    try {
+      imgCache[it.id] = await api.imageDataUrl(it.id);
+    } catch {
+      /* 加载失败时灯箱显示加载中，不阻断操作 */
+    }
+  }
+  zoom.value = 1;
+  offset.x = 0;
+  offset.y = 0;
+  dragging.value = false;
+  lightbox.value = it;
+}
+
+function closePreview() {
+  lightbox.value = null;
+  dragging.value = false;
+}
+
+function zoomBy(factor: number) {
+  zoom.value = clamp(zoom.value * factor, 0.25, 6);
+  if (zoom.value <= 1) {
+    offset.x = 0;
+    offset.y = 0;
+  }
+}
+
+function zoomTo(v: number) {
+  zoom.value = clamp(v, 0.25, 6);
+  offset.x = 0;
+  offset.y = 0;
+}
+
+function toggleActual() {
+  if (zoom.value === 1) {
+    zoom.value = 2;
+    offset.x = 0;
+    offset.y = 0;
+  } else {
+    zoomTo(1);
+  }
+}
+
+function onWheel(e: WheelEvent) {
+  zoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12);
+}
+
+function onPointerDown(e: PointerEvent) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  dragging.value = true;
+  dragStart = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!dragging.value) return;
+  offset.x = dragStart.ox + (e.clientX - dragStart.x);
+  offset.y = dragStart.oy + (e.clientY - dragStart.y);
+}
+
+function onPointerUp(e: PointerEvent) {
+  if (!dragging.value) return;
+  dragging.value = false;
+  try {
+    (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function onWindowKeydown(e: KeyboardEvent) {
+  if (!lightbox.value) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    closePreview();
+  } else if (e.key === "+" || e.key === "=") {
+    e.preventDefault();
+    e.stopPropagation();
+    zoomBy(1.2);
+  } else if (e.key === "-" || e.key === "_") {
+    e.preventDefault();
+    e.stopPropagation();
+    zoomBy(1 / 1.2);
+  } else if (e.key === "0") {
+    e.preventDefault();
+    e.stopPropagation();
+    zoomTo(1);
   }
 }
 
@@ -114,12 +222,15 @@ const onClipboardChanged = debounce(() => void load(), 250);
 onMounted(async () => {
   await load();
   unlisten = await listen("clipboard-changed", () => onClipboardChanged());
+  window.addEventListener("keydown", onWindowKeydown, true);
 });
 
 onBeforeUnmount(() => {
   unlisten?.();
+  window.removeEventListener("keydown", onWindowKeydown, true);
   debouncedLoad.cancel();
   onClipboardChanged.cancel();
+  if (confirmTimer) clearTimeout(confirmTimer);
 });
 </script>
 
@@ -158,9 +269,18 @@ onBeforeUnmount(() => {
         :class="{ pinned: it.pinned }"
         @click="copy(it)"
       >
-        <div class="clip-thumb" :class="{ img: it.kind === 'image' }">
-          <img v-if="it.kind === 'image' && imgCache[it.id]" :src="imgCache[it.id]" alt="" />
-          <Icon v-else :name="it.kind === 'image' ? 'image' : 'text'" :size="17" />
+        <button
+          v-if="it.kind === 'image'"
+          class="clip-thumb img clickable"
+          title="点击查看大图"
+          @click.stop="openPreview(it)"
+        >
+          <img v-if="imgCache[it.id]" :src="imgCache[it.id]" alt="" />
+          <Icon v-else name="image" :size="17" />
+          <span class="thumb-zoom"><Icon name="zoom-in" :size="14" /></span>
+        </button>
+        <div v-else class="clip-thumb">
+          <Icon name="text" :size="17" />
         </div>
         <div class="clip-body">
           <div class="clip-text" :class="{ mono: it.kind === 'text' }">
@@ -174,6 +294,9 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="clip-actions" @click.stop>
+          <button v-if="it.kind === 'image'" class="icon-btn" title="查看大图" @click="openPreview(it)">
+            <Icon name="zoom-in" :size="15" />
+          </button>
           <button
             class="icon-btn"
             :class="{ on: it.pinned }"
@@ -207,7 +330,61 @@ onBeforeUnmount(() => {
       <span>共 {{ items.length }} 条</span>
       <span>·</span>
       <span>点击条目复制回剪贴板</span>
+      <span>·</span>
+      <span>点击图片缩略图可放大查看</span>
       <span v-if="loading" class="foot-loading">· 加载中…</span>
+    </div>
+
+    <!-- 图片放大预览灯箱 -->
+    <div v-if="lightbox" class="lightbox" @wheel.prevent="onWheel" @click.self="closePreview">
+      <div class="lb-top">
+        <div class="lb-info">
+          <Icon name="image" :size="15" />
+          <span class="lb-title">{{ lightbox.preview }}</span>
+          <span class="lb-time">{{ formatTime(lightbox.createdAt) }}</span>
+        </div>
+        <div class="lb-actions">
+          <button class="icon-btn" title="缩小 (-)" @click="zoomBy(1 / 1.2)">
+            <Icon name="zoom-out" :size="16" />
+          </button>
+          <button class="lb-pct" title="重置为 100% (0)" @click="zoomTo(1)">{{ zoomPct }}</button>
+          <button class="icon-btn" title="放大 (+)" @click="zoomBy(1.2)">
+            <Icon name="zoom-in" :size="16" />
+          </button>
+          <button class="btn-ghost sm" title="切换 适应窗口 / 200%" @click="toggleActual">
+            <Icon name="fit" :size="13" />
+            适应 / 1:1
+          </button>
+          <span class="lb-sep" />
+          <button class="icon-btn" title="复制图片" @click="copy(lightbox)">
+            <Icon name="copy" :size="15" />
+          </button>
+          <button class="icon-btn" title="置顶到桌面" @click="pinToDesktop(lightbox)">
+            <Icon name="pin" :size="15" />
+          </button>
+          <button class="icon-btn" title="关闭 (Esc)" @click="closePreview">
+            <Icon name="close" :size="16" />
+          </button>
+        </div>
+      </div>
+      <div class="lb-stage" @click.self="closePreview" @dblclick.self="closePreview">
+        <img
+          v-if="imgCache[lightbox.id]"
+          :src="imgCache[lightbox.id]"
+          class="lb-img"
+          :class="{ dragging }"
+          :style="{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }"
+          alt=""
+          draggable="false"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+          @pointercancel="onPointerUp"
+          @dblclick.stop="toggleActual"
+        />
+        <div v-else class="lb-loading">图片加载中…</div>
+      </div>
+      <div class="lb-foot">滚轮缩放 · 按住拖动 · 双击 100% / 200% · Esc 关闭</div>
     </div>
   </div>
 </template>

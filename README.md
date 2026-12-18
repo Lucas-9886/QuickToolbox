@@ -1,6 +1,6 @@
 # QuickToolbox
 
-本地优先的轻量效率工具箱 —— 全局快捷键呼出，内置 **剪贴板历史（可置顶到桌面）**、**备忘录**、**翻译** 三个核心插件。
+本地优先的轻量效率工具箱 —— 全局快捷键呼出，内置 **剪贴板历史（可置顶到桌面、图片可放大预览）**、**备忘录**、**翻译（国内免费源优先）**，以及 **计算器 / 时间戳 / 编解码 / JSON / 密码生成** 5 个离线小工具。
 
 - 技术栈：**Tauri 2（Rust）+ Vue 3 + TypeScript + Vite**
 - 运行时：Windows 自带 WebView2（无需内嵌 Chromium），安装包小、内存占用低
@@ -10,20 +10,33 @@
 
 | 插件 | 能力 |
 | --- | --- |
-| 剪贴板 | 自动记录复制的文字 / 图片（350ms 轮询去重）；关键词搜索、按类型筛选；一键复制回剪贴板；收藏（不被自动清理）；**置顶到桌面**（无边框便签窗，可拖动、可调大小、可切换总在最前，重启后自动恢复位置） |
+| 剪贴板 | 自动记录复制的文字 / 图片（350ms 轮询去重）；关键词搜索、按类型筛选；一键复制回剪贴板；收藏（不被自动清理）；**置顶到桌面**（无边框便签窗，可拖动、可调大小、可切换总在最前，重启后自动恢复位置；图片可点击切换原始大小）；**图片放大预览**（点击缩略图或放大按钮打开灯箱：滚轮缩放、按住拖动、双击 100% / 200%、一键复制 / 置顶到桌面，Esc 关闭） |
 | 备忘录 | 新建 / 编辑 / 删除 / 置顶；输入自动保存（450ms 防抖）；列表搜索；本地持久化 |
-| 翻译 | 中 ⇄ 英自动识别方向；多引擎：Google（免 Key，默认首选）→ MyMemory（免 Key 兜底）→ DeepL API / OpenAI 兼容大模型 API（在设置中配置）；翻译历史；一键复制译文 |
-| 主框架 | `Alt + Q` 全局呼出 / 收起（默认避开 uTools 常用的 `Alt+Space`；若被占用会自动回退到 `Ctrl+Alt+Space` 等备用键）；系统托盘（左键切换显示，右键菜单直达各插件）；失焦自动隐藏；统一搜索框（搜剪贴板 / 备忘录，输入一句话直接翻译、直接新建备忘录） |
+| 翻译 | 中 ⇄ 英自动识别方向；**国内免费源优先**：彩云小译（国内直连、免 Key 体验 Token，可填自己的 Token）→ Google → MyMemory 自动降级；可选 百度翻译开放平台（AppID + 密钥，有免费额度）、DeepL、OpenAI 兼容大模型（内置 智谱 GLM-4-Flash / 硅基流动 Qwen / DeepSeek / Ollama 本地 预设）；翻译历史；一键复制译文 |
+| 计算器 | 支持 `+ − × ÷ ^ ( )`、百分号、`pi` / `e`、`sqrt sin cos tan ln log abs round` 等函数与隐式乘法（`2pi`、`2(3+4)`）；输入即出结果，Enter / `=` 复制结果并记入最近计算；首页搜索框输入算式也能直接出结果 |
+| 时间戳 | 实时显示当前 Unix 秒 / 毫秒与本地时间；10 位秒 / 13 位毫秒与日期时间双向换算，附 UTC、ISO 8601 与星期，一键复制 |
+| 编解码 | Base64（UTF-8 安全，兼容 URL-safe 与缺省填充）与 URL 编解码，编码 / 解码即时切换，支持「互换」反向转换 |
+| JSON | 格式化（2 / 4 空格 / Tab）、压缩、语法校验与错误行列定位，全部本地处理 |
+| 密码生成 | 长度 8–64，大小写 / 数字 / 符号可选、可排除易混淆字符；使用 `crypto.getRandomValues` + 拒绝采样生成，实时显示强度条与熵值，可隐藏 / 复制 |
+| 主框架 | `Alt + Q` 全局呼出 / 收起（默认避开 uTools 常用的 `Alt+Space`；若被占用会自动回退到 `Ctrl+Alt+Space` 等备用键）；系统托盘（左键切换显示，右键菜单直达各插件）；失焦自动隐藏；统一搜索框（搜剪贴板 / 备忘录、算式即时计算、时间戳换算预览，输入一句话直接翻译或新建备忘录） |
 
 ## 界面预览
 
-| 首页（统一搜索） | 剪贴板历史 | 置顶到桌面便签 |
+| 首页（统一搜索） | 剪贴板历史 | 图片放大预览（灯箱） |
 | --- | --- | --- |
-| ![](docs/screenshots/home.png) | ![](docs/screenshots/clipboard.png) | ![](docs/screenshots/pin.png) |
+| ![](docs/screenshots/home.png) | ![](docs/screenshots/clipboard.png) | ![](docs/screenshots/clipboard-lightbox.png) |
 
-| 备忘录 | 翻译 | 设置 |
+| 翻译（彩云小译） | 置顶到桌面便签 | 备忘录 |
 | --- | --- | --- |
-| ![](docs/screenshots/notes.png) | ![](docs/screenshots/translate.png) | ![](docs/screenshots/settings.png) |
+| ![](docs/screenshots/translate.png) | ![](docs/screenshots/pin.png) | ![](docs/screenshots/notes.png) |
+
+| 计算器 | 时间戳 | 编解码 |
+| --- | --- | --- |
+| ![](docs/screenshots/calculator.png) | ![](docs/screenshots/timestamp.png) | ![](docs/screenshots/codec.png) |
+
+| JSON | 密码生成 | 设置 |
+| --- | --- | --- |
+| ![](docs/screenshots/json.png) | ![](docs/screenshots/password.png) | ![](docs/screenshots/settings.png) |
 
 ## 快速开始
 
@@ -43,13 +56,15 @@ npm run tauri:build  # 发布构建（生成 exe 与 NSIS 安装包）
 构建产物：
 
 - 可执行文件：`src-tauri\target\release\quick-toolbox.exe`
-- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_0.1.0_x64-setup.exe`
+- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_0.2.0_x64-setup.exe`
 
 ## 使用说明
 
 - **呼出 / 收起**：`Alt + Q`（可在 设置 → 呼出与窗口 中更换）。窗口失焦会自动隐藏（可在设置关闭）。
-- **首页搜索**：输入关键词会实时匹配「剪贴板历史 / 备忘录」，并提供三个直接动作：翻译这段文字、在剪贴板中搜索、新建备忘录。`↑` `↓` 选择，`Enter` 确认，`Esc` 清空 / 返回 / 收起。
+- **首页搜索**：输入关键词会实时匹配「剪贴板历史 / 备忘录」，并提供直接动作：输入算式直接显示结果（Enter 复制）、10 / 13 位数字显示时间戳换算、翻译这段文字、在剪贴板中搜索、新建备忘录。`↑` `↓` 选择，`Enter` 确认，`Esc` 清空 / 返回 / 收起。
 - **剪贴板置顶到桌面**：剪贴板页面每条记录悬停后点 📌 图钉按钮，即可在桌面生成一个便签悬浮窗；便签窗标题栏可拖动，右下角可拉伸，图钉按钮切换「总在最前」，复制按钮把内容写回剪贴板。
+- **查看大图**：剪贴板里图片条目的缩略图（或悬停后的放大镜按钮）可打开灯箱预览；滚轮缩放、按住拖动、双击切换 100% / 200%，灯箱里可直接复制图片或置顶到桌面，Esc 关闭。置顶窗里的图片点击可切换「适应窗口 / 原始大小」。
+- **小工具**：左侧栏图标或首页卡片可直接进入 计算器 / 时间戳 / 编解码 / JSON / 密码生成，全部离线运行；计算器与时间戳也接入了首页统一搜索。
 - **数据位置**：设置弹窗底部会显示当前数据目录（Windows: `C:\Users\<你>\AppData\Roaming\com.quicktoolbox.desktop`）。
 
 ## 目录结构
@@ -70,10 +85,15 @@ D:\QuickToolbox
 │  ├─ core/                   types.ts · api.ts（命令契约）· utils.ts · toast.ts
 │  ├─ components/             Icon.vue · icons.ts · SettingsModal.vue · PinView.vue
 │  ├─ plugins/
-│  │  ├─ registry.ts          插件注册表
-│  │  ├─ clipboard/ClipboardView.vue
-│  │  ├─ notes/NotesView.vue
-│  │  └─ translator/TranslateView.vue
+│  │  ├─ registry.ts          插件注册表（8 个插件）
+│  │  ├─ clipboard/ClipboardView.vue      剪贴板（含图片放大灯箱）
+│  │  ├─ notes/NotesView.vue              备忘录
+│  │  ├─ translator/TranslateView.vue     翻译
+│  │  ├─ calculator/          CalculatorView.vue · eval.ts（算式求值器，首页共用）
+│  │  ├─ timestamp/TimestampView.vue      时间戳换算
+│  │  ├─ codec/CodecView.vue              Base64 / URL 编解码
+│  │  ├─ json/JsonView.vue                JSON 格式化 / 校验 / 压缩
+│  │  └─ password/PasswordView.vue        密码生成器
 │  ├─ views/HomeView.vue      首页（统一搜索 + 插件卡片）
 │  └─ styles/global.css       设计系统（暗色玻璃质感）
 └─ src-tauri/                 Rust 后端
@@ -93,7 +113,7 @@ D:\QuickToolbox
 
 - 一键检查：`.\scripts\check.ps1`（类型检查 → 前端构建 → Rust 单元测试，全部通过才返回 0）
 - TypeScript `strict` 全量开启，`npm run typecheck` 通过
-- Rust 侧纯函数单元测试：`cd src-tauri && cargo test`（数据裁剪、去重、摘要、语种检测、存储往返等）
+- Rust 侧纯函数单元测试：`cd src-tauri && cargo test`（当前 11 个用例：数据裁剪、去重、摘要、语种检测、彩云 / 百度翻译解析与签名、存储往返等）
 - 存储写入使用「临时文件 + 原子重命名」，损坏的 `data.json` 自动回退为空数据而不是崩溃
 - 翻译引擎失败自动降级（Google → MyMemory），错误信息原样反馈到界面
 

@@ -1,12 +1,14 @@
 //! 翻译插件后端
 //!
 //! 可插拔翻译引擎：
-//! - `google`   Google 翻译公共接口（免 Key，默认首选）
-//! - `mymemory` MyMemory 免费接口（免 Key，默认兜底）
+//! - `caiyun`   彩云小译（国内直连，免 Key 体验令牌；可在设置中填自己的 Token）
+//! - `google`   Google 翻译公共接口（免 Key）
+//! - `mymemory` MyMemory 免费接口（免 Key，兜底）
+//! - `baidu`    百度翻译开放平台（国内，需在设置中填 AppID / 密钥，有免费额度）
 //! - `deepl`    DeepL API（需在设置中填 Key）
 //! - `llm`      OpenAI 兼容的大模型接口（需在设置中填 Base URL / Key / Model）
 //!
-//! `auto` 模式下按 google → mymemory 依次尝试。翻译结果会写入本地翻译历史（最多 30 条）。
+//! `auto` 模式下按 caiyun → google → mymemory 依次尝试。翻译结果会写入本地翻译历史（最多 30 条）。
 
 use crate::store::{new_id, now_ms, push_translate_history, Settings, TranslateHistoryItem};
 use crate::AppState;
@@ -16,6 +18,8 @@ use std::time::Duration;
 use tauri::State;
 
 const HISTORY_MAX: usize = 30;
+/// 彩云小译官方文档提供的测试 Token（免 Key 体验；不保证长期可用，可在设置里换成自己的 Token）
+const CAIYUN_DEMO_TOKEN: &str = "3975l6lr5pcbvidl6jl2";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -126,6 +130,145 @@ async fn translate_mymemory(text: &str, from: &str, to: &str) -> Result<String, 
         return Err("额度或长度受限".to_string());
     }
     Ok(translated.to_string())
+}
+
+/// 彩云小译翻译方向：`auto2zh` / `zh2en`（仅支持中英互译方向）
+fn caiyun_trans_type(from_lang: &str, to_lang: &str) -> Result<&'static str, String> {
+    if to_lang.starts_with("zh") {
+        Ok("auto2zh")
+    } else if to_lang.starts_with("en") {
+        if from_lang.starts_with("zh") {
+            Ok("zh2en")
+        } else {
+            Err("彩云小译仅支持中英互译方向".to_string())
+        }
+    } else {
+        Err("彩云小译暂不支持该目标语种".to_string())
+    }
+}
+
+fn parse_caiyun_response(v: &serde_json::Value) -> Result<String, String> {
+    let rc = v.get("rc").and_then(|x| x.as_i64()).unwrap_or(-1);
+    if rc != 0 {
+        let msg = v.get("msg").and_then(|x| x.as_str()).unwrap_or("");
+        return Err(if msg.is_empty() { format!("rc={rc}") } else { format!("rc={rc} {msg}") });
+    }
+    let target = v
+        .get("target")
+        .and_then(|x| x.as_array())
+        .ok_or_else(|| "返回缺少 target".to_string())?;
+    let out = target
+        .iter()
+        .filter_map(|x| x.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if out.trim().is_empty() {
+        return Err("无结果".to_string());
+    }
+    Ok(out)
+}
+
+async fn translate_caiyun(text: &str, from_lang: &str, to_lang: &str, s: &Settings) -> Result<String, String> {
+    let trans_type = caiyun_trans_type(from_lang, to_lang)?;
+    let token = if s.caiyun_token.trim().is_empty() {
+        CAIYUN_DEMO_TOKEN
+    } else {
+        s.caiyun_token.trim()
+    };
+    let mut body = serde_json::json!({
+        "source": [text],
+        "trans_type": trans_type,
+        "media": "text",
+        "request_id": "quicktoolbox",
+    });
+    if trans_type.starts_with("auto") {
+        body["detect"] = serde_json::Value::Bool(true);
+    }
+    let resp = http_client()
+        .post("https://api.interpreter.caiyunai.com/v1/translator")
+        .header("X-Authorization", format!("token {token}"))
+        .header("Origin", "https://fanyi.caiyunapp.com")
+        .header("Referer", "https://fanyi.caiyunapp.com/")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    parse_caiyun_response(&v)
+}
+
+fn baidu_lang(lang: &str) -> &'static str {
+    if lang.starts_with("zh") {
+        "zh"
+    } else if lang.starts_with("en") {
+        "en"
+    } else {
+        "auto"
+    }
+}
+
+/// 百度翻译开放平台签名：md5(appid + q + salt + 密钥)，32 位小写十六进制
+fn baidu_sign(app_id: &str, q: &str, salt: &str, api_key: &str) -> String {
+    format!(
+        "{:x}",
+        md5::compute(format!("{app_id}{q}{salt}{api_key}").as_bytes())
+    )
+}
+
+fn parse_baidu_response(v: &serde_json::Value) -> Result<String, String> {
+    if let Some(code) = v.get("error_code") {
+        let code = code
+            .as_str()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| code.to_string());
+        let msg = v.get("error_msg").and_then(|x| x.as_str()).unwrap_or("");
+        return Err(format!("错误 {code} {msg}").trim().to_string());
+    }
+    let arr = v
+        .get("trans_result")
+        .and_then(|x| x.as_array())
+        .ok_or_else(|| "返回缺少 trans_result".to_string())?;
+    let out = arr
+        .iter()
+        .filter_map(|it| it.get("dst").and_then(|x| x.as_str()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if out.trim().is_empty() {
+        return Err("无结果".to_string());
+    }
+    Ok(out)
+}
+
+async fn translate_baidu(text: &str, to_lang: &str, s: &Settings) -> Result<String, String> {
+    let app_id = s.baidu_app_id.trim();
+    let key = s.baidu_api_key.trim();
+    if app_id.is_empty() || key.is_empty() {
+        return Err("未配置百度翻译 AppID / 密钥".to_string());
+    }
+    let to = baidu_lang(to_lang);
+    let salt = now_ms().to_string();
+    let sign = baidu_sign(app_id, text, &salt, key);
+    let resp = http_client()
+        .post("https://fanyi-api.baidu.com/api/trans/vip/translate")
+        .form(&[
+            ("q", text),
+            ("from", "auto"),
+            ("to", to),
+            ("appid", app_id),
+            ("salt", salt.as_str()),
+            ("sign", sign.as_str()),
+        ])
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    parse_baidu_response(&v)
 }
 
 async fn translate_deepl(text: &str, to: &str, s: &Settings) -> Result<String, String> {
@@ -244,18 +387,23 @@ pub async fn translate(
     };
 
     let providers: Vec<&str> = match settings.translate_provider.as_str() {
+        "caiyun" => vec!["caiyun"],
         "google" => vec!["google"],
         "mymemory" => vec!["mymemory"],
+        "baidu" => vec!["baidu"],
         "deepl" => vec!["deepl"],
         "llm" => vec!["llm"],
-        _ => vec!["google", "mymemory"],
+        // 默认自动：优先国内直连的彩云小译，再试 Google，最后 MyMemory 兜底
+        _ => vec!["caiyun", "google", "mymemory"],
     };
 
     let mut errors: Vec<String> = Vec::new();
     for p in providers {
         let r = match p {
+            "caiyun" => translate_caiyun(&text, &from_lang, &to_lang, &settings).await,
             "google" => translate_google(&text, &to_lang).await,
             "mymemory" => translate_mymemory(&text, &from_lang, &to_lang).await,
+            "baidu" => translate_baidu(&text, &to_lang, &settings).await,
             "deepl" => translate_deepl(&text, &to_lang, &settings).await,
             "llm" => translate_llm(&text, &from_lang, &to_lang, &settings).await,
             _ => continue,
@@ -302,5 +450,48 @@ mod tests {
         assert_eq!(detect_lang("剪贴板 clipboard 很好用"), "zh-CN");
         assert_eq!(detect_lang("12345"), "en");
         assert_eq!(detect_lang("hello 世界 hello world"), "en");
+    }
+
+    #[test]
+    fn caiyun_direction_is_valid() {
+        assert_eq!(caiyun_trans_type("en", "zh-CN"), Ok("auto2zh"));
+        assert_eq!(caiyun_trans_type("zh-CN", "en"), Ok("zh2en"));
+        assert!(caiyun_trans_type("en", "en").is_err());
+        assert!(caiyun_trans_type("zh-CN", "ja").is_err());
+    }
+
+    #[test]
+    fn caiyun_response_parses_target_and_errors() {
+        let ok: serde_json::Value =
+            serde_json::from_str(r#"{"rc":0,"target":["你好","早上好"]}"#).unwrap();
+        assert_eq!(parse_caiyun_response(&ok).unwrap(), "你好\n早上好");
+        let bad: serde_json::Value = serde_json::from_str(r#"{"rc":1001,"msg":"token invalid"}"#).unwrap();
+        let err = parse_caiyun_response(&bad).unwrap_err();
+        assert!(err.contains("1001"));
+        assert!(err.contains("token invalid"));
+        let empty: serde_json::Value = serde_json::from_str(r#"{"rc":0,"target":[]}"#).unwrap();
+        assert!(parse_caiyun_response(&empty).is_err());
+    }
+
+    #[test]
+    fn baidu_sign_matches_md5() {
+        assert_eq!(
+            baidu_sign("app", "hello", "salt", "key"),
+            "6f41caee5f563445e6713d84080f3f33"
+        );
+    }
+
+    #[test]
+    fn baidu_response_parses_result_and_errors() {
+        let ok: serde_json::Value =
+            serde_json::from_str(r#"{"trans_result":[{"src":"hello","dst":"你好"}]}"#).unwrap();
+        assert_eq!(parse_baidu_response(&ok).unwrap(), "你好");
+        let bad: serde_json::Value =
+            serde_json::from_str(r#"{"error_code":"52003","error_msg":"UNAUTHORIZED USER"}"#).unwrap();
+        let err = parse_baidu_response(&bad).unwrap_err();
+        assert!(err.contains("52003"));
+        // error_code 为数字时同样可读
+        let bad_num: serde_json::Value = serde_json::from_str(r#"{"error_code":54003,"error_msg":"Invalid Access Limit"}"#).unwrap();
+        assert!(parse_baidu_response(&bad_num).unwrap_err().contains("54003"));
     }
 }

@@ -4,7 +4,7 @@ import Icon from "@/components/Icon.vue";
 import { api, errText } from "@/core/api";
 import { toast } from "@/core/toast";
 import type { TargetLang, TranslateHistoryItem, TranslateResult } from "@/core/types";
-import { langName, oneLine } from "@/core/utils";
+import { langName, oneLine, providerName } from "@/core/utils";
 
 const props = defineProps<{ initialText?: string }>();
 
@@ -125,7 +125,7 @@ onMounted(async () => {
         </select>
       </div>
       <div class="spacer" />
-      <span v-if="result" class="provider-badge">via {{ result.provider }}</span>
+      <span v-if="result" class="provider-badge">via {{ providerName(result.provider) }}</span>
     </div>
 
     <div class="tr-panes">

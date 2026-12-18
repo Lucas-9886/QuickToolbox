@@ -193,6 +193,9 @@ fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Setting
     settings.clipboard_max_items = settings.clipboard_max_items.clamp(20, 5000);
     settings.llm_base_url = settings.llm_base_url.trim().to_string();
     settings.llm_model = settings.llm_model.trim().to_string();
+    settings.caiyun_token = settings.caiyun_token.trim().to_string();
+    settings.baidu_app_id = settings.baidu_app_id.trim().to_string();
+    settings.baidu_api_key = settings.baidu_api_key.trim().to_string();
     settings.deepl_api_key = settings.deepl_api_key.trim().to_string();
     settings.llm_api_key = settings.llm_api_key.trim().to_string();
 

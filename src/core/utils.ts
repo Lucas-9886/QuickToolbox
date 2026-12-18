@@ -49,6 +49,19 @@ export function langName(code: string): string {
   return code;
 }
 
+/** 翻译引擎 id → 界面显示名 */
+export function providerName(id: string): string {
+  const map: Record<string, string> = {
+    caiyun: "彩云小译",
+    google: "Google",
+    mymemory: "MyMemory",
+    baidu: "百度翻译",
+    deepl: "DeepL",
+    llm: "大模型",
+  };
+  return map[id] ?? id;
+}
+
 export function debounce<A extends unknown[]>(fn: (...args: A) => void, wait: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const wrapped = (...args: A) => {

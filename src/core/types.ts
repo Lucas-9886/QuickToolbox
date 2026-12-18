@@ -1,6 +1,15 @@
 // 与 Rust 端 `#[serde(rename_all = "camelCase")]` 结构一一对应的类型定义
 
-export type PluginId = "home" | "clipboard" | "notes" | "translator";
+export type PluginId =
+  | "home"
+  | "clipboard"
+  | "notes"
+  | "translator"
+  | "calculator"
+  | "timestamp"
+  | "codec"
+  | "json"
+  | "password";
 
 export interface ClipItem {
   id: string;
@@ -41,6 +50,9 @@ export interface Settings {
   hotkey: string;
   clipboardMaxItems: number;
   translateProvider: string;
+  caiyunToken: string;
+  baiduAppId: string;
+  baiduApiKey: string;
   deeplApiKey: string;
   deeplFree: boolean;
   llmBaseUrl: string;

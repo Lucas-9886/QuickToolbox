@@ -12,6 +12,7 @@ const imgUrl = ref("");
 const error = ref("");
 const top = ref(true);
 const copied = ref(false);
+const zoomed = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
 const item = computed(() => data.value?.item ?? null);
@@ -83,7 +84,15 @@ async function close() {
     </header>
     <div class="pin-body">
       <pre v-if="item && item.kind === 'text'" class="pin-text">{{ item.text }}</pre>
-      <img v-else-if="imgUrl" class="pin-img" :src="imgUrl" alt="" />
+      <img
+        v-else-if="imgUrl"
+        class="pin-img"
+        :class="{ zoomed }"
+        :src="imgUrl"
+        alt=""
+        :title="zoomed ? '点击适应窗口' : '点击查看原始大小'"
+        @click="zoomed = !zoomed"
+      />
       <div v-else class="pin-empty">{{ error || "原条目已删除" }}</div>
     </div>
   </div>

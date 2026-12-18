@@ -9,6 +9,7 @@ import { toast } from "@/core/toast";
 import type { ClipItem, Note, PluginId } from "@/core/types";
 import { debounce, formatTime, oneLine } from "@/core/utils";
 import { PLUGINS } from "@/plugins/registry";
+import { tryCalc } from "@/plugins/calculator/eval";
 
 const emit = defineEmits<{
   (e: "open", payload: { id: PluginId; query?: string; noteId?: string }): void;
@@ -37,6 +38,23 @@ const hotkeyKeys = ref<string[]>(["Alt", "Q"]);
 
 const trimmed = computed(() => query.value.trim());
 
+// 算式即时计算（首页统一搜索直接出结果）
+const calcText = computed<string | null>(() => {
+  const q = trimmed.value;
+  if (!q || q.length > 80) return null;
+  return tryCalc(q);
+});
+
+// 10 / 13 位纯数字 → 时间戳换算预览
+const unixText = computed<string | null>(() => {
+  const q = trimmed.value;
+  if (!/^\d{10}$/.test(q) && !/^\d{13}$/.test(q)) return null;
+  const d = new Date(q.length === 10 ? Number(q) * 1000 : Number(q));
+  if (Number.isNaN(d.getTime())) return null;
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+});
+
 const noteResults = computed<Note[]>(() => {
   const q = trimmed.value.toLowerCase();
   if (!q) return [];
@@ -48,7 +66,48 @@ const noteResults = computed<Note[]>(() => {
 const rows = computed<Row[]>(() => {
   const q = trimmed.value;
   if (!q) return [];
-  const list: Row[] = [
+  const list: Row[] = [];
+  const calc = calcText.value;
+  if (calc !== null && calc !== q) {
+    const val = calc;
+    list.push({
+      key: "action-calc",
+      icon: "calculator",
+      color: "#ff8a5c",
+      title: `= ${val}`,
+      sub: `计算「${oneLine(q, 34)}」 · Enter 复制结果`,
+      tag: "计算",
+      run: async () => {
+        try {
+          await api.copyText(val);
+          toast(`已复制结果 ${val}`, "success");
+        } catch (e) {
+          toast(errText(e), "error");
+        }
+      },
+    });
+  }
+  const unix = unixText.value;
+  if (unix) {
+    const formatted = unix;
+    list.push({
+      key: "action-unix",
+      icon: "clock",
+      color: "#5cc8ff",
+      title: `时间戳 → ${formatted}`,
+      sub: `Unix ${q} · Enter 复制转换后的本地时间`,
+      tag: "时间戳",
+      run: async () => {
+        try {
+          await api.copyText(formatted);
+          toast("时间已复制", "success");
+        } catch (e) {
+          toast(errText(e), "error");
+        }
+      },
+    });
+  }
+  list.push(
     {
       key: "action-translate",
       icon: "translate",
@@ -76,7 +135,7 @@ const rows = computed<Row[]>(() => {
       tag: "备忘录",
       run: () => emit("new-note", q),
     },
-  ];
+  );
   for (const c of clipResults.value.slice(0, 5)) {
     list.push({
       key: `clip-${c.id}`,
@@ -159,9 +218,26 @@ function onSearchKeydown(e: KeyboardEvent) {
 }
 
 function statText(id: PluginId): string {
-  if (id === "clipboard") return `${counts.clip} 条记录`;
-  if (id === "notes") return `${counts.notes} 篇笔记`;
-  return `${counts.history} 条记录`;
+  switch (id) {
+    case "clipboard":
+      return `${counts.clip} 条记录`;
+    case "notes":
+      return `${counts.notes} 篇笔记`;
+    case "translator":
+      return `${counts.history} 条记录`;
+    case "calculator":
+      return "支持函数与百分号";
+    case "timestamp":
+      return "秒 / 毫秒双向换算";
+    case "codec":
+      return "UTF-8 安全 · 本地处理";
+    case "json":
+      return "错误行列定位";
+    case "password":
+      return "crypto 随机 · 强度评估";
+    default:
+      return "";
+  }
 }
 
 async function refreshStats() {
@@ -223,7 +299,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="brand-text">
           <h1>QuickToolbox</h1>
-          <p>本地效率工具箱 · 剪贴板 / 备忘录 / 翻译</p>
+          <p>本地效率工具箱 · 剪贴板 / 备忘录 / 翻译 与 {{ PLUGINS.length - 3 }} 个离线小工具</p>
         </div>
       </div>
 
@@ -233,7 +309,7 @@ onBeforeUnmount(() => {
           ref="inputEl"
           v-model="query"
           class="hero-input"
-          placeholder="搜索剪贴板、备忘录，或输入一句话直接翻译…"
+          placeholder="搜索剪贴板 / 备忘录，输入算式直接计算，或输入一句话翻译…"
           spellcheck="false"
           @keydown="onSearchKeydown"
         />
@@ -247,29 +323,31 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-if="!trimmed">
-      <div class="cards">
-        <button
-          v-for="p in PLUGINS"
-          :key="p.id"
-          class="plugin-card"
-          @click="emit('open', { id: p.id })"
-        >
-          <div class="pc-top">
-            <div class="pc-icon" :style="{ background: `${p.accent}22`, color: p.accent }">
-              <Icon :name="p.icon" :size="20" />
+      <div class="home-scroll">
+        <div class="cards">
+          <button
+            v-for="p in PLUGINS"
+            :key="p.id"
+            class="plugin-card"
+            @click="emit('open', { id: p.id })"
+          >
+            <div class="pc-top">
+              <div class="pc-icon" :style="{ background: `${p.accent}22`, color: p.accent }">
+                <Icon :name="p.icon" :size="20" />
+              </div>
+              <div class="pc-name">{{ p.name }}</div>
             </div>
-            <div class="pc-name">{{ p.name }}</div>
-          </div>
-          <div class="pc-tag">{{ p.tagline }}</div>
-          <div class="pc-desc">{{ p.description }}</div>
-          <div class="pc-stat">{{ statText(p.id) }}</div>
-        </button>
-      </div>
-      <div class="home-tips">
-        <span><kbd class="kbd sm">↑</kbd><kbd class="kbd sm">↓</kbd> 选择</span>
-        <span><kbd class="kbd sm">Enter</kbd> 确认</span>
-        <span><kbd class="kbd sm">Esc</kbd> 收起</span>
-        <span>所有数据仅保存在本机</span>
+            <div class="pc-tag">{{ p.tagline }}</div>
+            <div class="pc-desc">{{ p.description }}</div>
+            <div class="pc-stat">{{ statText(p.id) }}</div>
+          </button>
+        </div>
+        <div class="home-tips">
+          <span><kbd class="kbd sm">↑</kbd><kbd class="kbd sm">↓</kbd> 选择</span>
+          <span><kbd class="kbd sm">Enter</kbd> 确认</span>
+          <span><kbd class="kbd sm">Esc</kbd> 收起</span>
+          <span>所有数据仅保存在本机</span>
+        </div>
       </div>
     </template>
 

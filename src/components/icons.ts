@@ -22,7 +22,14 @@ export type IconName =
   | "zap"
   | "refresh"
   | "clock"
-  | "alert";
+  | "alert"
+  | "calculator"
+  | "code"
+  | "braces"
+  | "key"
+  | "zoom-in"
+  | "zoom-out"
+  | "fit";
 
 export const ICON_PATHS: Record<IconName, string> = {
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/>',
@@ -54,4 +61,14 @@ export const ICON_PATHS: Record<IconName, string> = {
   refresh: '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   alert: '<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5v.2"/>',
+  calculator:
+    '<rect x="5" y="3.5" width="14" height="17" rx="2.4"/><rect x="8" y="6.5" width="8" height="3" rx="0.8"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/>',
+  code: '<path d="M8.5 8L4 12l4.5 4M15.5 8L20 12l-4.5 4M13.6 5l-3.2 14"/>',
+  braces:
+    '<path d="M8.5 4C6.8 4 6.2 5 6.2 6.8v2.1c0 1.2-.7 1.9-2 2.2v1.8c1.3.3 2 1 2 2.2v2.1c0 1.8.6 2.8 2.3 2.8"/><path d="M15.5 4c1.7 0 2.3 1 2.3 2.8v2.1c0 1.2.7 1.9 2 2.2v1.8c-1.3.3-2 1-2 2.2v2.1c0 1.8-.6 2.8-2.3 2.8"/>',
+  key: '<circle cx="8" cy="15.5" r="3.8"/><path d="M10.8 12.7L19 4.5M15.5 8l2.6 2.6M12.9 10.6l1.8 1.8"/>',
+  "zoom-in":
+    '<circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L20.5 20.5M8.5 11h5M11 8.5v5"/>',
+  "zoom-out": '<circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L20.5 20.5M8.5 11h5"/>',
+  fit: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
 };

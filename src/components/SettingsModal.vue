@@ -11,12 +11,26 @@ const emit = defineEmits<{ (e: "close"): void; (e: "saved", s: Settings): void }
 const HOTKEYS = ["Alt+Q", "Alt+Space", "Ctrl+Alt+Space", "Ctrl+Space", "Ctrl+Shift+Space"];
 const MAX_ITEMS = [200, 500, 1000, 2000];
 const PROVIDERS = [
-  { id: "auto", label: "自动（Google → MyMemory 兜底）" },
+  { id: "auto", label: "自动（彩云小译 → Google → MyMemory）" },
+  { id: "caiyun", label: "彩云小译（国内 · 免 Key 体验）" },
   { id: "google", label: "Google 翻译（免 Key）" },
   { id: "mymemory", label: "MyMemory（免 Key）" },
+  { id: "baidu", label: "百度翻译开放平台（国内 · 需 AppID + 密钥）" },
   { id: "deepl", label: "DeepL API（需 Key）" },
-  { id: "llm", label: "大模型 API（OpenAI 兼容）" },
+  { id: "llm", label: "大模型 API（OpenAI 兼容 · 含国内免费模型）" },
 ];
+const LLM_PRESETS = [
+  { id: "glm", name: "智谱 GLM-4-Flash（免费）", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", local: false },
+  { id: "silicon", name: "硅基流动 Qwen（免费模型）", baseUrl: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen3-8B", local: false },
+  { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", local: false },
+  { id: "ollama", name: "Ollama 本地（免 Key）", baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b", local: true },
+];
+
+function applyPreset(p: (typeof LLM_PRESETS)[number]) {
+  form.llmBaseUrl = p.baseUrl;
+  form.llmModel = p.model;
+  if (p.local && !form.llmApiKey.trim()) form.llmApiKey = "ollama";
+}
 
 const form = reactive<Settings>({ ...props.settings });
 const dataDir = ref("");
@@ -99,6 +113,35 @@ async function save() {
             </select>
           </div>
 
+          <template v-if="form.translateProvider === 'auto' || form.translateProvider === 'caiyun'">
+            <div class="form-row">
+              <label>彩云小译 Token</label>
+              <input
+                v-model="form.caiyunToken"
+                type="password"
+                placeholder="留空使用内置免 Key 体验 Token"
+                spellcheck="false"
+              />
+            </div>
+            <p class="form-hint">
+              彩云小译：国内直连、中英互译。留空时使用官方测试 Token；注册彩云科技开放平台可获 100 万字免费额度（有效期 1 个月），把正式 Token 填在这里即可。
+            </p>
+          </template>
+
+          <template v-if="form.translateProvider === 'baidu'">
+            <div class="form-row">
+              <label>百度翻译 AppID</label>
+              <input v-model="form.baiduAppId" placeholder="开放平台应用的 AppID" spellcheck="false" />
+            </div>
+            <div class="form-row">
+              <label>百度翻译密钥</label>
+              <input v-model="form.baiduApiKey" type="password" placeholder="开放平台应用的密钥" />
+            </div>
+            <p class="form-hint">
+              在 fanyi-api.baidu.com 注册开通「通用文本翻译」后可获每月免费字符额度；填写 AppID 与密钥即可使用。
+            </p>
+          </template>
+
           <template v-if="form.translateProvider === 'deepl'">
             <div class="form-row">
               <label>DeepL API Key</label>
@@ -111,6 +154,21 @@ async function save() {
           </template>
 
           <template v-if="form.translateProvider === 'llm'">
+            <div class="form-row">
+              <label>国内免费 / 常用预设</label>
+              <div class="preset-row">
+                <button
+                  v-for="p in LLM_PRESETS"
+                  :key="p.id"
+                  type="button"
+                  class="chip"
+                  :title="`${p.baseUrl} · ${p.model}`"
+                  @click="applyPreset(p)"
+                >
+                  {{ p.name }}
+                </button>
+              </div>
+            </div>
             <div class="form-row">
               <label>Base URL</label>
               <input v-model="form.llmBaseUrl" placeholder="https://api.openai.com/v1" spellcheck="false" />
@@ -126,7 +184,7 @@ async function save() {
           </template>
 
           <p class="form-hint">
-            「自动」模式按 Google → MyMemory 依次尝试，均无需 API Key。
+            「自动」模式按 彩云小译（国内直连，免 Key）→ Google → MyMemory 依次尝试；需要 API Key 的引擎仅在明确选择时使用。
           </p>
         </section>
 

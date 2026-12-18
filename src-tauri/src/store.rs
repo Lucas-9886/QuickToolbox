@@ -29,8 +29,13 @@ pub struct Settings {
     pub hotkey: String,
     /// 剪贴板历史最多保留的未收藏条数
     pub clipboard_max_items: usize,
-    /// 翻译引擎: auto | google | mymemory | deepl | llm
+    /// 翻译引擎: auto | caiyun | google | mymemory | baidu | deepl | llm
     pub translate_provider: String,
+    /// 彩云小译 Token（留空则使用官方免 Key 体验 Token）
+    pub caiyun_token: String,
+    /// 百度翻译开放平台 AppID / 密钥（有免费额度）
+    pub baidu_app_id: String,
+    pub baidu_api_key: String,
     pub deepl_api_key: String,
     pub deepl_free: bool,
     pub llm_base_url: String,
@@ -46,6 +51,9 @@ impl Default for Settings {
             hotkey: "Alt+Q".to_string(),
             clipboard_max_items: 500,
             translate_provider: "auto".to_string(),
+            caiyun_token: String::new(),
+            baidu_app_id: String::new(),
+            baidu_api_key: String::new(),
             deepl_api_key: String::new(),
             deepl_free: true,
             llm_base_url: "https://api.openai.com/v1".to_string(),

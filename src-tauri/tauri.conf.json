@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "QuickToolbox",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.quicktoolbox.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -38,7 +38,7 @@
     "targets": ["nsis"],
     "category": "Productivity",
     "shortDescription": "本地优先的轻量效率工具箱",
-    "longDescription": "QuickToolbox 是一个本地优先的轻量效率工具箱：全局快捷键呼出，内置剪贴板历史（可置顶到桌面）、备忘录与翻译插件。",
+    "longDescription": "QuickToolbox 是一个本地优先的轻量效率工具箱：全局快捷键呼出，内置剪贴板历史（可置顶到桌面、图片可放大预览）、备忘录、翻译（国内免费源优先），以及计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
