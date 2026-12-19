@@ -106,6 +106,48 @@ fn record_text(app: &AppHandle, text: String) {
     let _ = app.emit("clipboard-changed", ());
 }
 
+/// 截屏插件用：把一张已经编码好的 PNG 写入剪贴板历史（图片条目），并更新去重哈希。
+/// 返回新条目的 id。调用方负责设置系统剪贴板（若需要）或创建置顶窗。
+pub fn insert_image_history(
+    app: &AppHandle,
+    state: &AppState,
+    rgba: &image::RgbaImage,
+    png_bytes: &[u8],
+) -> Result<String, String> {
+    let bytes = rgba.as_raw();
+    let h = hash_bytes(bytes);
+    {
+        *state.last_image_hash.lock().unwrap() = Some(h);
+        *state.last_text_hash.lock().unwrap() = None;
+    }
+    let id = new_id();
+    let file_name = format!("{id}.png");
+    let mut store = state.store.lock().unwrap();
+    let path = store.images_dir().join(&file_name);
+    std::fs::write(&path, png_bytes).map_err(|e| e.to_string())?;
+    let (w, hgt) = rgba.dimensions();
+    let item = ClipItem {
+        id: id.clone(),
+        kind: "image".to_string(),
+        text: String::new(),
+        image_path: Some(file_name),
+        preview: format!("图片 {w}×{hgt}"),
+        created_at: now_ms(),
+        pinned: false,
+        chars: 0,
+    };
+    let max = store.data.settings.clipboard_max_items;
+    let orphans = insert_clip_item(&mut store.data.clipboard, item, max);
+    let dir = store.images_dir();
+    for p in &orphans {
+        let _ = std::fs::remove_file(dir.join(p));
+    }
+    let _ = store.save();
+    drop(store);
+    let _ = app.emit("clipboard-changed", ());
+    Ok(id)
+}
+
 fn record_image(app: &AppHandle, img: ImageData) {
     let state = app.state::<AppState>();
     let h = hash_bytes(&img.bytes);

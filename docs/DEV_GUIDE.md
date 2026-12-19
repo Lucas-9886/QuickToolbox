@@ -66,7 +66,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 
 发版检查清单：
 
-1. 更新版本号（三处保持一致）：`package.json`、`src-tauri\Cargo.toml`、`src-tauri\tauri.conf.json`
+1. 更新版本号（保持一致：`package.json`、`package-lock.json` 两处、`src-tauri\Cargo.toml`、`src-tauri\Cargo.lock` 包条目、`src-tauri\tauri.conf.json`、`README.md` 安装包名）
 2. 更新 `CHANGELOG.md`（新增版本段落），勾掉 `docs/ROADMAP.md` 已完成项
 3. `.\scripts\check.ps1` 全部通过
 4. `npm run tauri:build` 成功，用真机冒烟清单（第 6 节）过一遍
@@ -103,6 +103,14 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - [ ] 备忘录：新建 → 输入标题与正文 → 底部出现「已保存 HH:mm:ss」，重启后内容仍在
 - [ ] 翻译：中→英、英→中自动方向正确，默认 `via 彩云小译`（无代理下也应成功），译文可复制；断网时给出可读错误信息
 - [ ] 小工具：首页搜索 `sqrt(2)*3` 出现 `= 4.24264068712` 结果行且 Enter 复制；时间戳 / 编解码 / JSON / 密码生成 页面功能正常（JSON 错误能定位到行、列；密码长度与字符集选项即时生效）
+- [ ] 截屏入口：首页/侧栏出现「截屏」（5 个收藏时首页为一行五列紧凑卡片），工作台四个入口（区域 / 整屏 / 延时 3 秒 / 延时 5 秒）、快捷键表、保存位置 `D:\QuickToolbox\Screenshots` 与「打开目录」正常；托盘右键有「截屏」项
+- [ ] 截屏热键：默认 `Ctrl+Alt+A` 打开覆盖层（`QuickToolbox · 截屏`，物理铺满鼠标所在屏）；**覆盖层打开时再次按截屏热键或 Esc/右键都能取消**；再次按热键能重新打开（无 label 冲突、无重入）
+- [ ] 截屏识别与框选：悬停高亮真实窗口边界并显示标题与尺寸；单击选中整窗；拖动自由框选；8 个手柄缩放、拖动选区内部移动；选区尺寸标签实时更新
+- [ ] 放大镜取色：指针悬停/拖动时出现像素放大镜（15×15 → 90px CSS），显示 HEX 与像素坐标；移到文字笔画上能看到像素块与真实色值
+- [ ] 截屏标注：矩形 / 椭圆 / 箭头 / 画笔 / 荧光笔 / 马赛克 / 序号各画一笔；文字工具点击后出现虚线输入框并**保持焦点**，可粘贴中文、Enter 提交、overlay 不关闭；调色盘 8 色 + 自定义、三档粗细生效；Ctrl+Z / Ctrl+Shift+Z 可撤销重做；右键取消
+- [ ] 截屏出口：Enter 复制 → 覆盖层关闭，剪贴板历史新增图片条目（尺寸 = 选区物理像素）；Ctrl+P 钉桌面 → 出现 `QuickToolbox · 置顶` 窗口，`pins` 记录 +1；Ctrl+S 另存 PNG → 居中显示「保存截屏」对话框且不被覆盖层遮挡，保存文件到 D 盘默认目录且尺寸/标注正确，取消后覆盖层仍在
+- [ ] 延时截屏：工作台点「延时 3 秒」→ 主面板隐藏，顶部出现倒计时卡片（SVG 环递减，Esc 取消有效）；倒计时结束自动进入覆盖层；倒计时过程中再次触发截屏热键可取消
+- [ ] 截屏设置：设置 → 截屏 分组显示当前键帽与生效键；预设切换（如 F1）保存后新热键立即生效、旧热键失效、`activeShotHotkey` 同步；「关闭」后仅面板/托盘可用；截屏热键与主面板热键相同时拒绝保存并提示
 - [ ] 失焦自动隐藏生效（窗口失焦后约 150ms 隐藏；刚呼出后的 600ms 宽限内不会误藏）
 
 ## 7. 本机复测 / 自动化注意点
@@ -112,9 +120,12 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - 主窗口由 Rust 动态创建（`MAIN_LABEL = "main"`），隐藏释放后再次呼出会重建；`tauri.conf.json` 里不要重新加静态窗口，否则会破坏低内存模式
 - 默认呼出方式是「双击 Ctrl」（`GetAsyncKeyState` 15ms 轮询）；自动化时 `keybd_event` 需保持按下 ≥ 45ms 再抬起，两次点击间隔约 160ms 最稳。不要用瞬时按下+抬起模拟（可能短于轮询周期）
 - `Alt+Space` 在本机被 uTools 占用，不要在测试里假设 `Alt+Space` 是本程序快捷键
-- 结束进程不要用 `taskkill` / `Stop-Process`（沙箱里可能挂起），用后台任务里 `$p.Kill()`
-- 模拟粘贴中文时用 `Set-Clipboard` + `Ctrl+V`，不要用 `SendKeys`（当前中文输入法会触发候选栏）
-- 程序自身日志：临时排查可在 `src-tauri\src\lib.rs` 的窗口命令里写 `%TEMP%\qt-pin-debug.log`，**提交前务必删掉调试日志**
+- 结束进程不要用 `taskkill` / `Stop-Process`（可能挂起）；优先 `$p.Kill()`，若 `.Kill()` 也超时（截屏覆盖层 / WebView2 退出慢时偶尔出现）改用 Win32 `OpenProcess + TerminateProcess` 强杀 PID
+- 截屏自动化：`Ctrl+Alt+A` 用 `keybd_event` 依次按下 Ctrl/Alt/A 再逆序抬起（每次保持 ≥ 35ms）；等待覆盖层就绪用 `FindWindow("Tauri Window","QuickToolbox · 截屏")` 并确认 `IsWindowVisible`（创建时可先隐藏，前端加载截图完成后才显示）；坐标统一用物理像素（`SetProcessDPIAware`），本机 200% 缩放下 2000,1200 物理 = 1000,600 CSS
+- 截屏文字工具测试：点击后等 ~500ms 再 `Set-Clipboard` + Ctrl+V 粘贴，等 300ms 再 Enter；不要用 `SendKeys` 中文；若覆盖层在 Enter 后消失，多半是输入框没拿到焦点（返回 `onPointerUp/pointerup` 打开逻辑检查）
+- 模拟粘贴中文时用 `Set-Clipboard` + `Ctrl+V`，不要用 `SendKeys`（当前中文输入法会触发候选栏）；注意 `Set-Clipboard` 写入的内容会被应用剪贴板监听记录，测试完从备份恢复用户数据
+- 程序自身日志：临时排查可在 `src-tauri\src\lib.rs` 或 `screenshot.rs` 写 `%TEMP%\qt-*.log`，**提交前务必删掉调试日志**
+- 测试截屏前备份 `%APPDATA%\com.quicktoolbox.desktop`；复制 / 贴图 / 文字粘贴都会改动剪贴板历史或系统剪贴板；恢复后在 `data.json` 的 `favoritePlugins` 中补上 `screenshot` 并确保 `screenshotHotkey = "Ctrl+Alt+A"`
 
 ## 8. 已知坑（踩过的）
 
@@ -130,12 +141,19 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 | 首次呼出瞬间就被失焦隐藏 | 新窗口尚未拿到前台焦点 | 保留 `LAST_SHOW_MS` + `mark_shown()` 的 600ms 失焦宽限 |
 | 首次构建后找不到主窗口声明 | 已改为按需创建 | 主窗口只在 `create_main_window()` 中动态创建，`tauri.conf.json` 的 `windows` 保持 `[]` |
 | NSIS 打包偶发 `拒绝访问 (os error 5)` | 杀毒 / 文件占用瞬时冲突 | 重试一次 `tauri:build` 即可 |
+| 截屏第二次按热键又开一层 / 主面板莫名被隐藏 / 覆盖层卡住 | 新会话线程开头调用 `cleanup_session` 把 `CAPTURING` 提前复位，导致第二次热键被当成全新截屏并发重入，`shot-overlay-0` label 冲突创建失败 | 新会话开始只调用 `clear_session_dir()` 删旧临时目录；不要动 `CAPTURING`，取消 / 关闭时才 `cleanup_session(..., true)` |
+| 文字工具输入框一出现就消失，Enter 把覆盖层复制关闭 | `pointerdown` 里创建并 `focus()` 输入框，同一次点击的 mousedown 默认焦点切换在 pointerup/click 时把焦点抢回画布触发 `blur → commitText` | 在 `pointerup` 里（本次点击焦点稳定后）再 `openTextEditor()` 并 `nextTick + 80ms` 兜底聚焦；输入框 `@pointerdown.stop` |
+| 放大镜/取色永远不显示 | 放大镜容器 `v-if="magInfo"`，但 `updateMagnifier` 依赖容器内 `magCanvas` ref，首次调用时 ref 为 null 直接 return，死锁 | 放大镜容器改为 `v-show` 常驻 DOM，画布始终挂载 |
+| 另存为对话框看不到（只看到「处理中…」） | 覆盖层是 always-on-top 全屏窗口，未设 owner 的系统对话框被压在下面 | `rfd::FileDialog::set_parent(覆盖层窗口)`；再用后台线程 `FindWindowW("#32770","保存截屏") + SetWindowPos` 居中到鼠标所在显示器 |
+| 自定义协议加载的截图导致 canvas 被污染 / `getImageData` 抛错 | 响应缺少 CORS 头或未加 `crossOrigin="anonymous"` | `qtshot` 响应带 `Access-Control-Allow-Origin: *`；`new Image(); img.crossOrigin="anonymous"`；加载后先 `getImageData(0,0,1,1)` 主动触发并 toast 报错 |
 
 ## 9. 数据与调试
 
 - 数据目录：`%APPDATA%\com.quicktoolbox.desktop\`
-  - `data.json`：设置（含 `autoStart / releaseOnHide / favoritePlugins`）、剪贴板历史、备忘录、翻译历史、置顶窗位置
-  - `images\<itemId>.png`：剪贴板图片原图
+  - `data.json`：设置（含 `hotkey / screenshotHotkey / autoStart / releaseOnHide / favoritePlugins`）、剪贴板历史、备忘录、翻译历史、置顶窗位置
+  - `images\<itemId>.png`：剪贴板图片原图（截屏复制 / 钉桌面也会写入）
+- 截屏缓存：`%TEMP%\quicktoolbox-shot\<token>\mon<idx>.png`，会话结束 / 取消时由 `screenshot_close_all` / `cleanup_session` 删除；进程被强杀可能残留，直接清空 `%TEMP%\quicktoolbox-shot` 即可
+- 截屏默认保存目录：`D:\QuickToolbox\Screenshots`（`QuickShot_YYYYMMDD_HHMMSS.png`，可在工作台「打开目录」）
 - 开机自启注册表：`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 值名 `QuickToolbox`（值与 `data.json` 的 `autoStart` 应保持一致；测试时先备份用户真实数据目录）
 - 重置数据：退出程序后删除整个数据目录即可
 - 查看/修改数据前先退出程序，避免内存数据覆盖文件（程序退出时会原子写回）

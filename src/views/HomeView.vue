@@ -229,6 +229,8 @@ function statText(id: PluginId): string {
       return `${counts.history} 条记录`;
     case "calculator":
       return "支持函数与百分号";
+    case "screenshot":
+      return "区域 · 整屏 · 延时";
     case "timestamp":
       return "秒 / 毫秒双向换算";
     case "codec":

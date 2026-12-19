@@ -1,7 +1,7 @@
 # QuickToolbox 架构设计
 
 > 目标：做一个「本地可用、足够轻量、照着 uTools 形态来」的效率工具箱。
-> 核心是三个插件：剪贴板（含置顶到桌面、图片放大预览）、备忘录、翻译（国内免费源优先）；
+> 核心是四个插件：剪贴板（含置顶到桌面、图片放大预览）、备忘录、翻译（国内免费源优先）、高级截屏（框选标注 / 智能选窗 / 放大镜取色 / 钉桌面）；
 > 另有计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具（通过插件市场按需加入主菜单）。除翻译外全部离线运行。
 
 ## 1. 总览
@@ -13,6 +13,7 @@
 │   ├─ 呼出方式                                                                         │
 │   │    · 双击修饰键（默认 DoubleCtrl）：GetAsyncKeyState 15ms 轮询（无键盘钩子/热键占用）│
 │   │    · 组合键：tauri-plugin-global-shortcut 全局热键 → toggle_main()                │
+│   │    · 截屏热键（默认 Ctrl+Alt+A）→ screenshot::start_capture（CAPTURING 状态机）  │
 │   ├─ 开机自启（tauri-plugin-autostart）→ 注册表 HKCU\...\Run 的 QuickToolbox 值      │
 │   ├─ 按需窗口：首次 toggle → 后台线程创建主窗口；隐藏 3.2s 后销毁释放 WebView2        │
 │   │    · RunEvent::ExitRequested（code=None）→ prevent_exit，保证销窗不退出进程      │
@@ -27,6 +28,7 @@
 │   │                 置顶窗：create_pin_window / restore_pins / pin_* 命令            │
 │   ├─ notes.rs       命令：notes_list / note_create / note_update / note_delete …      │
 │   ├─ translate.rs   命令：translate / translate_history_list / translate_history_clear│
+│   ├─ screenshot.rs  协议 qtshot:// · GDI 抓屏 · EnumWindows 窗口枚举 · 覆盖层/倒计时 · 动作│
 │   └─ store.rs       Mutex<Store>，data.json 原子写，images/<id>.png                   │
 │                                                                                     │
 └──────────────────────────── IPC：invoke(command) / emit(event) ───────────────────────┘
@@ -35,15 +37,17 @@
 │                         渲染进程（WebView2 · Vue 3 + TS + Vite）                       │
 │                                                                                       │
 │  App.vue                                                                              │
-│   ├─ 通过窗口 label（pin-*）识别桌面便签窗 → PinView；否则主面板外壳                  │
+│   ├─ 通过窗口 label 识别独立窗口：pin-* → PinView；shot-overlay-<i> → ScreenshotOverlay；shot-countdown-<n> → ScreenshotCountdown；其余为主面板外壳│
 │   ├─ 读取 settings.favoritePlugins → 左侧栏仅显示收藏的插件 + 分隔线 + 插件市场按钮   │
-│   ├─ 视图路由：HomeView / MarketView / ClipboardView / NotesView / TranslateView / 5 个小工具│
+│   ├─ 视图路由：HomeView / MarketView / ClipboardView / NotesView / TranslateView / ScreenshotView / 5 个小工具│
 │   ├─ 全局键盘：Esc 关闭弹窗 → 返回首页 → 收起窗口                                      │
 │   └─ 监听事件 "navigate"（托盘菜单触发跳转，支持 "market"）                             │
 │                                                                                       │
 │  core/api.ts   所有 invoke 命令的唯一封装（类型安全）                                  │
 │  core/types.ts 与 Rust serde camelCase 结构一一对应                                    │
-│  plugins/registry.ts  插件元数据注册表（8 个插件，group: core|tool，DEFAULT_FAVORITES） │
+│  plugins/registry.ts  插件元数据注册表（9 个插件，group: core|tool，DEFAULT_FAVORITES） │
+│  components/ScreenshotOverlay.vue   双 canvas 覆盖层编辑器（框选 / 窗口识别 / 标注 / 放大镜 / 导出）│
+│  components/ScreenshotCountdown.vue 延时倒计时小窗（SVG 环 + 取消）                     │
 │  views/MarketView.vue  插件市场（爱心收藏、恢复默认、打开）                             │
 │  components/SettingsModal.vue  快捷键录制器 / 预设 chips / 启动与性能 / 翻译引擎配置     │
 │  plugins/calculator/eval.ts  算式求值器（递归下降，首页统一搜索共用）                   │
@@ -57,12 +61,15 @@
 | --- | --- | --- | --- |
 | `main` | 920×620（不可缩放） | 无边框、透明、置顶、跳过任务栏、居中；**按需创建**，不在 `tauri.conf.json` 静态声明 | 主面板（启动器 + 插件视图）；隐藏 ~3.2s 后被销毁以释放内存 |
 | `pin-<pinId>` | 默认 360×260（可缩放、最小 200×120） | 无边框、透明、跳过任务栏、可切换总在最前 | 剪贴板条目置顶便签窗 |
+| `shot-overlay-<idx>` | 每块显示器物理尺寸（如 3840×2160） | 无边框、不可缩放、skip_taskbar、always_on_top、隐藏创建；前端加载截图完成并报 `screenshot_overlay_ready` 后才 `show()` | 截屏冻结画面与标注编辑器（每个显示器一个） |
+| `shot-countdown-<n>` | 260×86（逻辑） | 无边框、透明、跳过任务栏、always_on_top | 延时截屏倒计时卡片，位于鼠标所在屏顶部居中 |
 
 - **主窗口生命周期**：应用启动时不创建任何窗口；首次呼出时 `show_main()` 用 `main_creating` 互斥标记防重入，在独立线程里 `WebviewWindowBuilder::build()`（get_webview_window 找不到时返回 None）。显示时记录 `LAST_SHOW_MS`，600ms 宽限内忽略失焦隐藏。隐藏后调用 `schedule_release_main()`：延迟 3.2s 若仍不可见且 `releaseOnHide=true`，调用 `w.close()` 销毁窗口（触发 `Destroyed` 后从 Tauri 窗口表移除），下次呼出重新创建。
 - `RunEvent::ExitRequested` 且 `code` 为 `None`（所有窗口关闭造成的退出）时 `api.prevent_exit()`，所以销毁主窗口不会结束托盘进程；托盘「退出」和 `quit` 命令走 `app.exit(0)` 可正常退出。
 - 所有窗口加载同一份前端；`pin-*` 不靠 URL 传参，前端通过窗口 label（`pin-<pinId>`，`getCurrentWindow().label`）识别并进入 `PinView`。
 - 主面板与便签窗均使用 `transparent + decorations(false)` 的自绘圆角外壳。
-- 权限在 `src-tauri/capabilities/default.json` 中声明，作用窗口为 `main` 与 `pin-*`；创建/销毁/定位窗口全部在 Rust 端完成，前端不直接操作窗口句柄。
+- 权限在 `src-tauri/capabilities/default.json` 中声明，作用窗口为 `main`、`pin-*` 与 `shot-*`；创建/销毁/定位窗口全部在 Rust 端完成，前端不直接操作窗口句柄。
+- 所有窗口加载同一份前端；`pin-*`、`shot-overlay-*`、`shot-countdown-*` 都通过 `getCurrentWindow().label` 路由到对应组件（`App.vue`），不使用 URL 查询参数。
 - 置顶窗位置以**物理像素**、尺寸以**逻辑像素**保存在 `PinEntry`，`Moved`/`Resized` 事件触发时落盘，应用重启后（延迟到事件循环启动，在独立线程中）`restore_pins()` 自动恢复。
 
 ## 3. 数据模型（`%APPDATA%\com.quicktoolbox.desktop\data.json`）
@@ -71,6 +78,7 @@
 {
   "settings": {
     "hotkey": "DoubleCtrl",               // DoubleCtrl/DoubleAlt/DoubleShift 或 "Ctrl+Alt+K" 等组合键
+    "screenshotHotkey": "Ctrl+Alt+A",     // 截屏全局热键；空串表示禁用（仍可用面板 / 托盘触发）
     "autoStart": false,                   // 开机自启（与注册表 Run 项同步）
     "releaseOnHide": true,                // 隐藏后释放主窗口内存（低内存模式）
     "favoritePlugins": ["clipboard", "notes", "translator"], // 显示在主菜单的插件
@@ -113,8 +121,9 @@
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
 | `get_settings` | – | `Settings` | 读取设置 |
-| `update_settings` | `settings: Settings` | `Settings` | 保存设置；开机自启变化时先同步系统 Run 项（失败回滚并报错）；快捷键变化时先注册新方式再注销旧方式，失败则回滚自启并保持旧方式可用；`favoritePlugins` 白名单去重；随后裁剪剪贴板 |
+| `update_settings` | `settings: Settings` | `Settings` | 保存设置；开机自启变化时先同步系统 Run 项（失败回滚并报错）；主快捷键 / 截屏快捷键变化时先注册新方式再注销旧方式，失败则回滚自启与已改项并保持旧方式可用；截屏快捷键不能与主快捷键相同；`favoritePlugins` 白名单（含 `screenshot`）去重；随后裁剪剪贴板 |
 | `get_active_hotkey` | – | `string` | 当前实际生效的呼出方式（含启动回退结果） |
+| `get_active_screenshot_hotkey` | – | `string` | 当前实际生效的截屏热键（空串表示未启用） |
 | `get_autostart_status` | – | `boolean` | 读取系统真实开机自启状态 |
 | `get_data_dir` | – | `string` | 数据目录绝对路径 |
 | `hide_main` / `show_main_cmd` | – | – | 收起 / 显示主面板 |
@@ -150,6 +159,21 @@
 | `translate_history_list` | – | `TranslateHistoryItem[]` | 最多 30 条 |
 | `translate_history_clear` | – | – | 清空历史 |
 
+### 截屏（`screenshot.rs`）
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `screenshot_start` | `mode?: "region"\|"full", delayMs?: number` | – | 开始截屏（立即返回，抓屏/倒计时在后台线程）；支持前端工作台、托盘与热键复用 |
+| `screenshot_cancel_countdown` | – | – | 取消倒计时（倒计时小窗 Esc / 取消按钮） |
+| `screenshot_overlay_info` | `index: number` | `ShotOverlayInfo { index,x,y,width,height,scale,isCursor,imageUrl,windows[],mode }` | 覆盖层初始化：显示器物理区域、当前会话 `qtshot` 图片 URL、可见窗口物理矩形列表 |
+| `screenshot_overlay_ready` | `index: number` | – | 前端截图已绘制完成 → 显示该覆盖层；鼠标所在屏同时 `set_focus()` |
+| `screenshot_action` | `action: "copy"\|"save"\|"pin", pngBase64: string` | `ShotActionResult { canceled,path }` | 导出选区合成图：`copy` 写系统剪贴板并记入剪贴板历史；`pin` 记入历史并按比例创建置顶便签窗（420×340 逻辑像素上限，最小 220×140）；`save` 弹出原生另存为（挂到覆盖层 owner 并居中），取消时 `canceled=true` 不关闭覆盖层 |
+| `screenshot_close_all` | – | – | 关闭全部覆盖层/倒计时窗口、清理会话临时目录与 `CAPTURING` |
+| `screenshot_save_dir` | – | `string` | 默认保存目录（优先 `D:\QuickToolbox\Screenshots`，否则系统图片目录下 `QuickToolbox\Screenshots`） |
+| `screenshot_open_save_dir` | – | – | 创建并以资源管理器打开保存目录 |
+
+- 自定义协议 `qtshot://`（Windows 下实际 URL 为 `http://qtshot.localhost/{token}/mon{idx}.png`）：`register_uri_scheme_protocol("qtshot", …)`，仅当 `token` 与当前会话一致且文件名为安全字符时读取 `%TEMP%\quicktoolbox-shot\<token>\mon<idx>.png`，返回 `image/png` + `Access-Control-Allow-Origin: *` + `no-store`，使 `<img crossOrigin="anonymous">` 可绘制并 `getImageData` 取色而不污染画布。
+- 截屏热键启动回退链：`Ctrl+Alt+A → Alt+A → Ctrl+Shift+A → F1`；空串表示禁用全局截屏热键。`CAPTURING` 覆盖抓屏、倒计时与覆盖层整个周期：倒计时中再次触发 = 取消倒计时；覆盖层已显示时再次触发 = `cleanup_session(close_windows=true)` 关闭取消。`Destroyed` 事件里若已无 `shot-overlay-*` 窗口，延迟 120ms 兜底清理会话。
+
 ## 5. 事件契约（Rust → 前端）
 
 | 事件 | 载荷 | 监听方 | 含义 |
@@ -170,11 +194,16 @@
 8. **呼出方式与防冲突**：默认 `DoubleCtrl`（双击 Ctrl），通过 15ms 轮询 `GetAsyncKeyState` 检测修饰键的「按下 → 松开 → 再按下」（460ms 内，且中间不按其它键；空闲时跳过整表扫描）。不安装低级键盘钩子（`WH_KEYBOARD_LL` 回调超时会被 Windows 静默卸载，观测到窗口显示后钩子失联），也不注册全局热键，因此不与 uTools 等应用抢 Key。组合键走 `tauri-plugin-global-shortcut`：`register_hotkey` 先 `register(new)` 成功后才 `unregister(old)`，失败时保持旧方式并回报中文错误；启动回退链 `Ctrl+Alt+Q → Alt+Q → Ctrl+Alt+Space → Ctrl+Shift+Space → DoubleCtrl`。
 9. **开机自启**：`tauri-plugin-autostart`（v2.7）写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值名 `QuickToolbox`，值为当前 exe 带引号路径；设置页读取 `get_autostart_status` 的真实系统状态。
 10. **低内存**：主窗口懒创建 + 隐藏 3.2s 后销毁 WebView2；常驻进程仅托盘与一个 15ms 轮询线程，实测隐藏释放后 WS ≈ 28 MB / Private ≈ 7 MB，首启未开窗 WS ≈ 15 MB / Private ≈ 3.4 MB。
-11. **Aurora Glass 视觉系统（v0.3.1）**：全站样式集中在 `src/styles/global.css`，顶部保留基础组件规则，末尾「Aurora Glass 视觉焕新」段以同优先级后置覆盖提供新皮肤。设计令牌：极光径向渐变 + SVG `feTurbulence` 噪点（`mix-blend-mode: overlay`）、玻璃卡片（渐变表面 + 发丝描边 + 顶部高光 + 深投影）、主题色 `--accent` 由模板内联到卡片（`color-mix` 派生图标底色/边框/辉光）；`@keyframes card-rise` 与 `heart-pop` 提供克制的入场/点亮反馈，并遵循 `prefers-reduced-motion`。侧栏 `.rail-btn` 设 `flex: none` 防止收藏较多时被 flex 压缩。
+11. **Aurora Glass 视觉系统（v0.3.1）**：全站样式集中在 `src/styles/global.css`，顶部保留基础组件规则，末尾「Aurora Glass 视觉焕新」段以同优先级后置覆盖提供新皮肤。设计令牌：极光径向渐变 + SVG `feTurbulence` 噪点（`mix-blend-mode: overlay`）、玻璃卡片（渐变表面 + 发丝描边 + 顶部高光 + 深投影）、主题色 `--accent` 由模板内联到卡片（`color-mix` 派生图标底色/边框/辉光）；`@keyframes card-rise` 与 `heart-pop` 提供克制的入场/点亮反馈，并遵循 `prefers-reduced-motion`。侧栏 `.rail-btn` 设 `flex: none` 防止收藏较多时被 flex 压缩；首页 5 个收藏时使用 `.cards.count-5` 一行五列紧凑卡片。
+12. **截屏抓屏用 GDI 而不是 WebView `getDisplayMedia`**：GDI `GetDC(NULL)+BitBlt(CAPTUREBLT)+GetDIBits` 能稳定一次抓取整个虚拟桌面（含硬件加速窗口与多屏），按 `available_monitors` 裁切保存为物理像素 PNG；冻结画面用双 canvas（base 截图 + interactive 标注）承载，坐标统一用画布物理像素，按 `getBoundingClientRect` 比例换算指针位置，不依赖 DPI 猜测；标注渲染字号/线宽/马赛克块乘以 `unit() = canvas.width / rect.width`，导出时把标注 `translate(-x,-y)` 重绘到与选区同尺寸的离屏 canvas。
+13. **截屏窗口模型与焦点**：覆盖层先隐藏创建、前端 `Image` 加载 `qtshot` 图片完成并 `drawImage + getImageData(0,0,1,1)` 成功后才调用 `screenshot_overlay_ready` 显示，避免白闪与画布污染静默失败；鼠标所在屏才 `set_focus()`。文字标注在 `pointerup` 后才创建 `<input>` 并聚焦（避免 pointerdown 打开后被同一次点击的焦点切换 blur）；放大镜容器用 `v-show` 常驻 DOM 保证首次指针移动时 canvas ref 可绘制。
+14. **另存为对话框与覆盖层的层级**：`rfd::FileDialog` 不设父窗口时是普通层级窗口，会被 always-on-top 全屏覆盖层挡住；因此把当前覆盖层（鼠标所在屏 `shot-overlay-<idx>`）设为对话框 owner，并另起轻量线程在对话框可见后按所在显示器物理区域居中（`SetWindowPos` 仅移动、不抢焦点不改尺寸）。`screenshot_action` 声明为 `async`，避免阻塞主线程事件循环。
+15. **截屏默认保存到 D 盘**：遵循本机「尽量避开 C 盘」的约定，`screen_dir` 在 `D:\QuickToolbox` 存在时返回 `D:\QuickToolbox\Screenshots`，否则回退 `picture_dir()/QuickToolbox/Screenshots`。截屏/钉桌面的图片通过 `clipboard::insert_image_history` 写入 `images/<id>.png` 并触发 `clipboard-changed`，剪贴板历史里去重哈希同步更新。
+16. **`CAPTURING` 状态机与一次性清理**：`start_capture` 入口 `swap(true)` 占用状态；后台线程开始时只能调用 `clear_session_dir()` 删除旧会话临时目录，**不能**调用 `cleanup_session`（后者会把 `CAPTURING` 复位为 false，导致新会话刚开始就失去重入保护）；只有真正取消/关闭/全部覆盖层销毁后的兜底清理才复位 `CAPTURING`。
 
 ## 7. 插件机制：如何新增一个插件
 
-当前插件为**静态注册 + 本地插件市场收藏**（编译进同一个小体积前端包，本地即用、零加载开销；市场不联网，爱心收藏写入 `settings.favoritePlugins`，首页与侧栏只展示收藏项，未收藏的留在市场随时可加回）。纯前端工具（计算器 / 时间戳 / 编解码 / JSON / 密码）不需要任何 Rust 命令；需要后端能力的插件再补第 1、2 步：
+当前插件为**静态注册 + 本地插件市场收藏**（编译进同一个小体积前端包，本地即用、零加载开销；市场不联网，爱心收藏写入 `settings.favoritePlugins`，首页与侧栏只展示收藏项，未收藏的留在市场随时可加回）。共 9 个内置插件（core 4：剪贴板 / 备忘录 / 翻译 / 截屏；tool 5：计算器 / 时间戳 / 编解码 / JSON / 密码），`DEFAULT_FAVORITES = ["clipboard","notes","translator","screenshot"]`。纯前端工具（计算器 / 时间戳 / 编解码 / JSON / 密码）不需要任何 Rust 命令；需要后端能力的插件再补第 1、2 步：
 
 1. （可选）在 `src-tauri/src/` 新建模块实现命令，并在 `lib.rs` 的 `generate_handler!` 中登记；
 2. （可选）在 `src/core/api.ts` 增加类型化封装，`src/core/types.ts` 增加类型；
@@ -191,6 +220,7 @@
 
 - `npm run typecheck`：`vue-tsc --noEmit`，`strict` + `noUnusedLocals` + `noUnusedParameters`
 - `cargo test`（`src-tauri`）：12 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析）
-- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图
+- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到 D 盘、延时倒计时与 Esc 取消）
+- 截屏相关临时文件：`%TEMP%\quicktoolbox-shot\<token>\mon<idx>.png`（会话结束/取消时删除对应 token 目录；进程异常退出可能遗留，可整体清理 `%TEMP%\quicktoolbox-shot`）；测试脚本与截图均为临时产物，提交前清理。
 - 前端无任何第三方 UI / 图标 / 状态库依赖（运行时仅 `vue` + `@tauri-apps/api`）
 - Rust 侧 release 构建开启 `lto`、`codegen-units=1`、`opt-level="s"`、`strip`，减小产物体积

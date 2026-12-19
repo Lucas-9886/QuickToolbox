@@ -21,9 +21,14 @@ pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
-/// 默认展示在主菜单的插件（核心三件套）；其余插件可在「插件市场」点亮爱心后加入
+/// 默认展示在主菜单的插件（核心四件套）；其余插件可在「插件市场」点亮爱心后加入
 pub fn default_favorite_plugins() -> Vec<String> {
-    vec!["clipboard".to_string(), "notes".to_string(), "translator".to_string()]
+    vec![
+        "clipboard".to_string(),
+        "notes".to_string(),
+        "translator".to_string(),
+        "screenshot".to_string(),
+    ]
 }
 
 /// 用户设置
@@ -54,6 +59,8 @@ pub struct Settings {
     pub release_on_hide: bool,
     /// 主菜单（左侧栏 + 首页卡片）显示的插件 id 列表
     pub favorite_plugins: Vec<String>,
+    /// 截屏全局快捷键（如 "Ctrl+Alt+A"；留空表示仅通过面板 / 托盘触发）
+    pub screenshot_hotkey: String,
 }
 
 impl Default for Settings {
@@ -74,6 +81,7 @@ impl Default for Settings {
             auto_start: false,
             release_on_hide: true,
             favorite_plugins: default_favorite_plugins(),
+            screenshot_hotkey: "Ctrl+Alt+A".to_string(),
         }
     }
 }
@@ -348,7 +356,11 @@ mod tests {
     #[test]
     fn settings_default_favorites_are_core_plugins() {
         let s = Settings::default();
-        assert_eq!(s.favorite_plugins, vec!["clipboard", "notes", "translator"]);
+        assert_eq!(
+            s.favorite_plugins,
+            vec!["clipboard", "notes", "translator", "screenshot"]
+        );
+        assert_eq!(s.screenshot_hotkey, "Ctrl+Alt+A");
         assert!(!s.auto_start);
         assert!(s.release_on_hide);
     }

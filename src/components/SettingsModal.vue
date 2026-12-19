@@ -17,6 +17,12 @@ const HOTKEY_PRESETS = [
   { value: "Ctrl+Shift+Space", label: "Ctrl+Shift+Space", hint: "组合键（系统全局热键）" },
   { value: "Alt+Q", label: "Alt+Q", hint: "组合键（系统全局热键）" },
 ];
+const SHOT_PRESETS = [
+  { value: "Ctrl+Alt+A", label: "Ctrl+Alt+A" },
+  { value: "Alt+A", label: "Alt+A" },
+  { value: "Ctrl+Shift+A", label: "Ctrl+Shift+A" },
+  { value: "F1", label: "F1" },
+];
 const MAX_ITEMS = [200, 500, 1000, 2000];
 const PROVIDERS = [
   { id: "auto", label: "自动（彩云小译 → Google → MyMemory）" },
@@ -40,9 +46,10 @@ const form = reactive<Settings>({
 });
 const dataDir = ref("");
 const saving = ref(false);
-const recording = ref(false);
+const recordingTarget = ref<"" | "main" | "screenshot">("");
 const recordHint = ref("");
 const activeHotkey = ref("");
+const activeShotHotkey = ref("");
 
 const maxOptions = MAX_ITEMS.includes(form.clipboardMaxItems)
   ? MAX_ITEMS
@@ -57,22 +64,23 @@ function applyLlmPreset(p: (typeof LLM_PRESETS)[number]) {
 // ------------------------- 快捷键录制 -------------------------
 
 function stopRecording() {
-  recording.value = false;
+  recordingTarget.value = "";
   recordHint.value = "";
 }
 
-function toggleRecording() {
-  if (recording.value) {
+function toggleRecording(target: "main" | "screenshot") {
+  if (recordingTarget.value === target) {
     stopRecording();
   } else {
-    recording.value = true;
+    recordingTarget.value = target;
     recordHint.value = "";
   }
 }
 
-function applyHotkeyPreset(value: string) {
+function applyHotkeyPreset(target: "main" | "screenshot", value: string) {
   stopRecording();
-  form.hotkey = value;
+  if (target === "main") form.hotkey = value;
+  else form.screenshotHotkey = value;
 }
 
 function keyNameFromEvent(e: KeyboardEvent): string | null {
@@ -89,7 +97,7 @@ function keyNameFromEvent(e: KeyboardEvent): string | null {
 }
 
 function onRecorderKey(e: KeyboardEvent) {
-  if (!recording.value) return;
+  if (!recordingTarget.value) return;
   e.preventDefault();
   e.stopPropagation();
   if (e.repeat) return;
@@ -121,7 +129,8 @@ function onRecorderKey(e: KeyboardEvent) {
     recordHint.value = "请至少按住一个修饰键（Ctrl / Alt / Shift）";
     return;
   }
-  form.hotkey = [...mods, main].join("+");
+  if (recordingTarget.value === "main") form.hotkey = [...mods, main].join("+");
+  else form.screenshotHotkey = [...mods, main].join("+");
   stopRecording();
 }
 
@@ -133,6 +142,11 @@ onMounted(async () => {
   }
   try {
     activeHotkey.value = await api.getActiveHotkey();
+  } catch {
+    /* 忽略 */
+  }
+  try {
+    activeShotHotkey.value = await api.getActiveScreenshotHotkey();
   } catch {
     /* 忽略 */
   }
@@ -150,11 +164,18 @@ onBeforeUnmount(() => {
 
 async function save() {
   if (saving.value) return;
-  if (recording.value) stopRecording();
+  if (recordingTarget.value) stopRecording();
   saving.value = true;
   try {
     const updated = await api.updateSettings({ ...form, favoritePlugins: [...form.favoritePlugins] });
     activeHotkey.value = updated.hotkey;
+    activeShotHotkey.value = updated.screenshotHotkey;
+    try {
+      activeHotkey.value = await api.getActiveHotkey();
+      activeShotHotkey.value = await api.getActiveScreenshotHotkey();
+    } catch {
+      /* 忽略 */
+    }
     toast("设置已保存", "success");
     emit("saved", updated);
     emit("close");
@@ -185,16 +206,16 @@ async function save() {
           <div class="form-row">
             <label>呼出快捷键</label>
             <div class="hotkey-control">
-              <div class="hotkey-display" :class="{ recording }">
-                <template v-if="recording">
+              <div class="hotkey-display" :class="{ recording: recordingTarget === 'main' }">
+                <template v-if="recordingTarget === 'main'">
                   <span class="hotkey-rec-msg">{{ recordHint || "请按下新快捷键…（Esc 取消）" }}</span>
                 </template>
                 <template v-else>
                   <kbd v-for="k in hotkeyKeys(form.hotkey)" :key="k" class="kbd">{{ k }}</kbd>
                 </template>
               </div>
-              <button type="button" class="btn-ghost sm" @click="toggleRecording">
-                {{ recording ? "取消录制" : "录制" }}
+              <button type="button" class="btn-ghost sm" @click="toggleRecording('main')">
+                {{ recordingTarget === "main" ? "取消录制" : "录制" }}
               </button>
             </div>
           </div>
@@ -208,7 +229,7 @@ async function save() {
                 class="chip"
                 :class="{ active: form.hotkey === p.value }"
                 :title="p.hint"
-                @click="applyHotkeyPreset(p.value)"
+                @click="applyHotkeyPreset('main', p.value)"
               >
                 {{ p.label }}
               </button>
@@ -222,6 +243,55 @@ async function save() {
             <label>主面板失焦时自动隐藏</label>
             <input type="checkbox" v-model="form.hideOnBlur" class="checkbox" />
           </div>
+        </section>
+
+        <section class="form-sec">
+          <div class="form-sec-title">截屏</div>
+          <div class="form-row">
+            <label>截屏快捷键</label>
+            <div class="hotkey-control">
+              <div class="hotkey-display" :class="{ recording: recordingTarget === 'screenshot' }">
+                <template v-if="recordingTarget === 'screenshot'">
+                  <span class="hotkey-rec-msg">{{ recordHint || "请按下新的截屏快捷键…（Esc 取消）" }}</span>
+                </template>
+                <template v-else-if="form.screenshotHotkey">
+                  <kbd v-for="k in hotkeyKeys(form.screenshotHotkey)" :key="k" class="kbd">{{ k }}</kbd>
+                </template>
+                <span v-else class="hotkey-rec-msg">未启用（仅面板 / 托盘触发）</span>
+              </div>
+              <button type="button" class="btn-ghost sm" @click="toggleRecording('screenshot')">
+                {{ recordingTarget === "screenshot" ? "取消录制" : "录制" }}
+              </button>
+              <button
+                v-if="form.screenshotHotkey"
+                type="button"
+                class="btn-ghost sm"
+                title="关闭全局截屏快捷键，仅保留面板与托盘入口"
+                @click="form.screenshotHotkey = ''"
+              >
+                关闭
+              </button>
+            </div>
+          </div>
+          <div class="form-row">
+            <label>截屏预设</label>
+            <div class="preset-row">
+              <button
+                v-for="p in SHOT_PRESETS"
+                :key="p.value"
+                type="button"
+                class="chip"
+                :class="{ active: form.screenshotHotkey === p.value }"
+                @click="applyHotkeyPreset('screenshot', p.value)"
+              >
+                {{ p.label }}
+              </button>
+            </div>
+          </div>
+          <p class="form-hint">
+            当前生效：<b class="hotkey-active">{{ activeShotHotkey || "未启用" }}</b>。Ctrl+Alt+A / Alt+A / F1
+            可能被微信、QQ、Snipaste 等占用；冲突时启动会自动回退到备用键，也可以在这里录制新的组合键。
+          </p>
         </section>
 
         <section class="form-sec">

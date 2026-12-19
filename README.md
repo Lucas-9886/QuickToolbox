@@ -1,17 +1,18 @@
 # QuickToolbox
 
-本地优先的轻量效率工具箱 —— 默认 **双击 Ctrl** 呼出，内置 **剪贴板历史（可置顶到桌面、图片可放大预览）**、**备忘录**、**翻译（国内免费源优先）**，以及 **计算器 / 时间戳 / 编解码 / JSON / 密码生成** 5 个离线小工具；通过 **插件市场** 点亮爱心即可把插件加入主菜单。
+本地优先的轻量效率工具箱 —— 默认 **双击 Ctrl** 呼出，内置 **剪贴板历史（可置顶到桌面、图片可放大预览）**、**备忘录**、**翻译（国内免费源优先）**、**高级截屏（框选标注 / 智能选窗 / 放大镜取色 / 钉桌面）**，以及 **计算器 / 时间戳 / 编解码 / JSON / 密码生成** 5 个离线小工具；通过 **插件市场** 点亮爱心即可把插件加入主菜单。
 
 - 技术栈：**Tauri 2（Rust）+ Vue 3 + TypeScript + Vite**
 - 运行时：Windows 自带 WebView2（无需内嵌 Chromium）；主窗口按需创建、隐藏后自动释放界面
-- 视觉：**Aurora Glass** 极光玻璃设计 —— 极光渐变背景 + 细颗粒噪点 + 双层高光玻璃卡片（v0.3.1 焕新）
-- 数据：全部保存在本机 `%APPDATA%\com.quicktoolbox.desktop\`（`data.json` + `images/`），不联网（翻译除外）
+- 视觉：**Aurora Glass** 极光玻璃设计 —— 极光渐变背景 + 细颗粒噪点 + 双层高光玻璃卡片
+- 数据：全部保存在本机 `%APPDATA%\com.quicktoolbox.desktop\`（`data.json` + `images/`），不联网（翻译除外）；截屏默认保存到 `D:\QuickToolbox\Screenshots`
 
 ## 功能一览
 
 | 插件 | 能力 |
 | --- | --- |
-| 插件市场 | 内置 8 个插件分「核心插件 / 离线小工具」两组展示；点 **爱心** 即可加入 / 移出主菜单（首页卡片与左侧栏同步变化），支持「恢复默认」；未加入的插件仍保留在市场里可随时加回 |
+| 插件市场 | 内置 9 个插件分「核心插件（4）/ 离线小工具（5）」两组展示；点 **爱心** 即可加入 / 移出主菜单（首页卡片与左侧栏同步变化），支持「恢复默认」；未加入的插件仍保留在市场里可随时加回 |
+| 截屏 | **高级本地截屏**：冻结画面框选；悬停高亮真实窗口边界并显示标题与尺寸，单击选中整个窗口；8 个手柄缩放 / 拖动移动选区；**放大镜 + 十六进制取色 + 像素坐标**；矩形 / 椭圆 / 箭头 / 画笔 / 荧光笔 / 马赛克 / 文字（支持中文输入）/ 序号，8 色 + 自定义、三档粗细、撤销重做；**Enter 复制**（同时记入剪贴板历史）、**Ctrl+S 另存 PNG**（默认 `D:\QuickToolbox\Screenshots`）、**Ctrl+P 钉在桌面**；支持整屏、延时 3 / 5 秒倒计时、全局热键（默认 `Ctrl+Alt+A`，可在设置录制 / 关闭）、托盘入口与工作台 |
 | 剪贴板 | 自动记录复制的文字 / 图片（350ms 轮询去重）；关键词搜索、按类型筛选；一键复制回剪贴板；收藏（不被自动清理）；**置顶到桌面**（无边框便签窗，可拖动、可调大小、可切换总在最前，重启后自动恢复位置；图片可点击切换原始大小）；**图片放大预览**（点击缩略图或放大按钮打开灯箱：滚轮缩放、按住拖动、双击 100% / 200%、一键复制 / 置顶到桌面，Esc 关闭） |
 | 备忘录 | 新建 / 编辑 / 删除 / 置顶；输入自动保存（450ms 防抖）；列表搜索；本地持久化 |
 | 翻译 | 中 ⇄ 英自动识别方向；**国内免费源优先**：彩云小译（国内直连、免 Key 体验 Token，可填自己的 Token）→ Google → MyMemory 自动降级；可选 百度翻译开放平台（AppID + 密钥，有免费额度）、DeepL、OpenAI 兼容大模型（内置 智谱 GLM-4-Flash / 硅基流动 Qwen / DeepSeek / Ollama 本地 预设）；翻译历史；一键复制译文 |
@@ -28,7 +29,11 @@
 | --- | --- | --- |
 | ![](docs/screenshots/home.png) | ![](docs/screenshots/clipboard.png) | ![](docs/screenshots/clipboard-lightbox.png) |
 
-| 插件市场（爱心加入主菜单） | 设置（快捷键录制 / 开机自启 / 低内存） | 翻译（彩云小译） |
+| 高级截屏工作台 | 框选与标注（覆盖层） | 延时倒计时 |
+| --- | --- | --- |
+| ![](docs/screenshots/screenshot.png) | ![](docs/screenshots/screenshot-overlay.png) | ![](docs/screenshots/screenshot-countdown.png) |
+
+| 插件市场（爱心加入主菜单） | 设置（快捷键录制 / 截屏热键 / 开机自启） | 翻译（彩云小译） |
 | --- | --- | --- |
 | ![](docs/screenshots/market.png) | ![](docs/screenshots/settings.png) | ![](docs/screenshots/translate.png) |
 
@@ -62,7 +67,7 @@ npm run tauri:build  # 发布构建（生成 exe 与 NSIS 安装包）
 构建产物：
 
 - 可执行文件：`src-tauri\target\release\quick-toolbox.exe`
-- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_0.3.1_x64-setup.exe`
+- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_0.4.0_x64-setup.exe`
 
 ## 使用说明
 
@@ -72,6 +77,7 @@ npm run tauri:build  # 发布构建（生成 exe 与 NSIS 安装包）
 - **首页搜索**：输入关键词会实时匹配「剪贴板历史 / 备忘录」，并提供直接动作：输入算式直接显示结果（Enter 复制）、10 / 13 位数字显示时间戳换算、翻译这段文字、在剪贴板中搜索、新建备忘录。`↑` `↓` 选择，`Enter` 确认，`Esc` 清空 / 返回 / 收起。
 - **剪贴板置顶到桌面**：剪贴板页面每条记录悬停后点 📌 图钉按钮，即可在桌面生成一个便签悬浮窗；便签窗标题栏可拖动，右下角可拉伸，图钉按钮切换「总在最前」，复制按钮把内容写回剪贴板。
 - **查看大图**：剪贴板里图片条目的缩略图（或悬停后的放大镜按钮）可打开灯箱预览；滚轮缩放、按住拖动、双击切换 100% / 200%，灯箱里可直接复制图片或置顶到桌面，Esc 关闭。置顶窗里的图片点击可切换「适应窗口 / 原始大小」。
+- **高级截屏**：全局按 `Ctrl+Alt+A`（或托盘右键「截屏」、工作台按钮）进入。悬停窗口会高亮边界并显示标题，单击选中整窗；按住拖动自由框选；移动鼠标打开放大镜看像素色值与坐标。框选后可加矩形 / 椭圆 / 箭头 / 画笔 / 荧光笔 / 马赛克 / 文字 / 序号，`Ctrl+Z` 撤销、`Ctrl+Shift+Z` 重做，工具快捷键 `V R E A P H M T N`。`Enter` 或双击选区内复制，`Ctrl+S` 另存 PNG，`Ctrl+P` 钉在桌面；`Esc` / 右键取消。截屏热键可在 设置 → 截屏 录制、选用预设或关闭；截屏过程中再次按热键可直接取消。
 - **小工具**：加入主菜单后可从左侧栏图标或首页卡片进入 计算器 / 时间戳 / 编解码 / JSON / 密码生成，全部离线运行；计算器与时间戳也接入了首页统一搜索。
 - **数据位置**：设置弹窗底部会显示当前数据目录（Windows: `C:\Users\<你>\AppData\Roaming\com.quicktoolbox.desktop`）。
 
@@ -91,12 +97,13 @@ D:\QuickToolbox
 ├─ src/                       前端（Vue 3 + TS）
 │  ├─ App.vue                 主面板外壳 / 路由 / 收藏插件 / 全局键盘 / Toast
 │  ├─ core/                   types.ts · api.ts（命令契约）· utils.ts · toast.ts
-│  ├─ components/             Icon.vue · icons.ts · SettingsModal.vue · PinView.vue
+│  ├─ components/             Icon.vue · icons.ts · SettingsModal.vue · PinView.vue · ScreenshotOverlay.vue · ScreenshotCountdown.vue
 │  ├─ plugins/
-│  │  ├─ registry.ts          插件注册表（8 个插件，分组与默认收藏）
+│  │  ├─ registry.ts          插件注册表（9 个插件，分组与默认收藏）
 │  │  ├─ clipboard/ClipboardView.vue      剪贴板（含图片放大灯箱）
 │  │  ├─ notes/NotesView.vue              备忘录
 │  │  ├─ translator/TranslateView.vue     翻译
+│  │  ├─ screenshot/ScreenshotView.vue    高级截屏工作台
 │  │  ├─ calculator/          CalculatorView.vue · eval.ts（算式求值器，首页共用）
 │  │  ├─ timestamp/TimestampView.vue      时间戳换算
 │  │  ├─ codec/CodecView.vue              Base64 / URL 编解码
@@ -107,12 +114,13 @@ D:\QuickToolbox
 │  └─ styles/global.css       设计系统（Aurora Glass 极光玻璃质感）
 └─ src-tauri/                 Rust 后端
    ├─ Cargo.toml / build.rs / tauri.conf.json
-   ├─ capabilities/default.json  权限（main + pin-* 窗口）
+   ├─ capabilities/default.json  权限（main / pin-* / shot-* 窗口）
    ├─ icons/                  全套图标（tauri icon 生成）
    └─ src/
       ├─ main.rs              进程入口
-      ├─ lib.rs               按需窗口 / 托盘 / 呼出方式 / 开机自启 / 低内存释放 / 命令注册
+      ├─ lib.rs               按需窗口 / 托盘 / 呼出方式 / 截屏热键 / 开机自启 / 低内存释放 / 命令注册
       ├─ store.rs             数据模型 + 原子写 JSON + 纯函数 + 单元测试
+      ├─ screenshot.rs        高级截屏：GDI 抓屏 / 窗口枚举 / qtshot 协议 / 覆盖层与倒计时 / 复制·保存·置顶
       ├─ clipboard.rs         剪贴板监听线程 + 历史命令 + 置顶便签窗管理
       ├─ notes.rs             备忘录 CRUD
       └─ translate.rs         多引擎翻译 + 语种检测 + 历史 + 单元测试
@@ -128,6 +136,6 @@ D:\QuickToolbox
 
 ## 迭代与路线图
 
-- 版本计划：`docs/ROADMAP.md`（v0.3.1 Aurora Glass 视觉焕新 → v0.4 插件化与可扩展）
+- 版本计划：`docs/ROADMAP.md`（v0.4.0 高级截屏 → v0.5.0 插件化与可扩展）
 - 迭代开发手册：`docs/DEV_GUIDE.md`（环境、命令、发版步骤、真机验收清单、已知坑）
-- 变更记录：`CHANGELOG.md`；源码使用 Git 管理（`main` 分支，`v0.1.0` / `v0.2.0` / `v0.3.0` / `v0.3.1` 标签）
+- 变更记录：`CHANGELOG.md`；源码使用 Git 管理（`main` 分支，`v0.1.0` / `v0.2.0` / `v0.3.0` / `v0.3.1` / `v0.4.0` 标签）

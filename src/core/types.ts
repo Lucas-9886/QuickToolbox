@@ -6,6 +6,7 @@ export type PluginId =
   | "clipboard"
   | "notes"
   | "translator"
+  | "screenshot"
   | "calculator"
   | "timestamp"
   | "codec"
@@ -69,6 +70,34 @@ export interface Settings {
   releaseOnHide: boolean;
   /** 主菜单（左侧栏 + 首页卡片）显示的插件 id */
   favoritePlugins: string[];
+  /** 截屏全局快捷键（空串表示仅通过面板 / 托盘触发） */
+  screenshotHotkey: string;
+}
+
+export interface ShotWindow {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  title: string;
+}
+
+export interface ShotOverlayInfo {
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+  isCursor: boolean;
+  imageUrl: string;
+  windows: ShotWindow[];
+  mode: string;
+}
+
+export interface ShotActionResult {
+  canceled: boolean;
+  path: string;
 }
 
 export interface TranslateResult {

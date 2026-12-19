@@ -45,6 +45,15 @@ export const PLUGINS: PluginMeta[] = [
     group: "core",
   },
   {
+    id: "screenshot",
+    name: "截屏",
+    tagline: "框选 · 标注 · 钉桌面",
+    description: "智能窗口识别、放大镜取色、矩形 / 箭头 / 文字 / 马赛克 / 序号标注，一键复制、保存或钉在桌面。",
+    icon: "screenshot",
+    accent: "#5cc8ff",
+    group: "core",
+  },
+  {
     id: "calculator",
     name: "计算器",
     tagline: "算式即时求值",
@@ -92,11 +101,11 @@ export const PLUGINS: PluginMeta[] = [
 ];
 
 export const GROUP_META: Record<PluginGroup, { title: string; desc: string }> = {
-  core: { title: "核心插件", desc: "默认加入主菜单的三件套" },
+  core: { title: "核心插件", desc: "默认加入主菜单的核心工具" },
   tool: { title: "离线小工具", desc: "按需点亮爱心，把常用的小工具加进主菜单" },
 };
 
-export const DEFAULT_FAVORITES: ToolPluginId[] = ["clipboard", "notes", "translator"];
+export const DEFAULT_FAVORITES: ToolPluginId[] = ["clipboard", "notes", "translator", "screenshot"];
 
 export function pluginById(id: string): PluginMeta | undefined {
   return PLUGINS.find((p) => p.id === id);

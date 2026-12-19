@@ -2,6 +2,7 @@
 
 pub mod clipboard;
 pub mod notes;
+pub mod screenshot;
 pub mod store;
 pub mod translate;
 
@@ -17,7 +18,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// 主窗口 label（首次呼出时按需创建，启动时不加载 WebView2）
-const MAIN_LABEL: &str = "main";
+pub(crate) const MAIN_LABEL: &str = "main";
 /// 低内存模式：主面板隐藏后延迟多久释放界面（毫秒）
 const RELEASE_AFTER_HIDE_MS: u64 = 3200;
 
@@ -33,6 +34,10 @@ pub struct AppState {
     pub active_hotkey: Mutex<String>,
     /// 主窗口是否正在创建中（防止并发重复创建）
     pub main_creating: Mutex<bool>,
+    /// 当前已注册的截屏全局快捷键（未启用时为 None）
+    pub screenshot_hotkey: Mutex<Option<Shortcut>>,
+    /// 当前实际生效的截屏快捷键（空串表示未启用 / 全部被占用）
+    pub active_screenshot_hotkey: Mutex<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +239,7 @@ fn show_main(app: &AppHandle) {
 }
 
 /// 低内存模式：主面板隐藏约 3 秒后销毁窗口（释放 WebView2 进程内存），下次呼出重新创建
-fn schedule_release_main(app: &AppHandle) {
+pub(crate) fn schedule_release_main(app: &AppHandle) {
     let should = app
         .try_state::<AppState>()
         .map(|st| {
@@ -339,6 +344,37 @@ fn register_hotkey(app: &AppHandle, state: &AppState, hotkey: &str) -> Result<()
     Ok(())
 }
 
+/// 注册 / 切换截屏全局快捷键（空串表示关闭截屏热键，仅保留面板与托盘入口）
+fn register_screenshot_hotkey(app: &AppHandle, state: &AppState, hotkey: &str) -> Result<(), String> {
+    let hotkey = hotkey.trim();
+    let mut cur = state.screenshot_hotkey.lock().unwrap();
+    if hotkey.is_empty() {
+        if let Some(old) = cur.take() {
+            let _ = app.global_shortcut().unregister(old);
+        }
+        *state.active_screenshot_hotkey.lock().unwrap() = String::new();
+        return Ok(());
+    }
+    let new_sc: Shortcut = hotkey
+        .parse()
+        .map_err(|e| format!("无效的截屏快捷键「{hotkey}」：{e}"))?;
+    if *cur == Some(new_sc) {
+        *state.active_screenshot_hotkey.lock().unwrap() = hotkey.to_string();
+        return Ok(());
+    }
+    app.global_shortcut()
+        .register(new_sc)
+        .map_err(|e| format!("截屏快捷键「{hotkey}」被其它程序占用或系统保留，未生效（{e}）"))?;
+    if let Some(old) = *cur {
+        if old != new_sc {
+            let _ = app.global_shortcut().unregister(old);
+        }
+    }
+    *cur = Some(new_sc);
+    *state.active_screenshot_hotkey.lock().unwrap() = hotkey.to_string();
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // 系统托盘
 // ---------------------------------------------------------------------------
@@ -348,6 +384,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
     let show_item = MenuItem::with_id(app, "show", "显示 / 隐藏", true, None::<&str>)?;
+    let shot_item = MenuItem::with_id(app, "shot", "截屏", true, None::<&str>)?;
     let clip_item = MenuItem::with_id(app, "nav-clipboard", "剪贴板", true, None::<&str>)?;
     let notes_item = MenuItem::with_id(app, "nav-notes", "备忘录", true, None::<&str>)?;
     let trans_item = MenuItem::with_id(app, "nav-translator", "翻译", true, None::<&str>)?;
@@ -356,7 +393,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit_item = MenuItem::with_id(app, "quit", "退出 QuickToolbox", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&show_item, &clip_item, &notes_item, &trans_item, &market_item, &sep, &quit_item],
+        &[&show_item, &shot_item, &clip_item, &notes_item, &trans_item, &market_item, &sep, &quit_item],
     )?;
 
     let mut builder = TrayIconBuilder::with_id("qt-tray")
@@ -369,6 +406,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     builder
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => toggle_main(app),
+            "shot" => screenshot::start_capture(app.clone(), "region", 0),
             "nav-clipboard" => navigate(app, "clipboard"),
             "nav-notes" => navigate(app, "notes"),
             "nav-translator" => navigate(app, "translator"),
@@ -452,6 +490,9 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
                 }
             }
         }
+        WindowEvent::Destroyed if label.starts_with("shot-overlay-") => {
+            screenshot::on_overlay_destroyed(window.app_handle());
+        }
         _ => {}
     }
 }
@@ -480,10 +521,15 @@ fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Setting
     settings.baidu_api_key = settings.baidu_api_key.trim().to_string();
     settings.deepl_api_key = settings.deepl_api_key.trim().to_string();
     settings.llm_api_key = settings.llm_api_key.trim().to_string();
+    settings.screenshot_hotkey = settings.screenshot_hotkey.trim().to_string();
+    if !settings.screenshot_hotkey.is_empty() && settings.screenshot_hotkey == settings.hotkey {
+        return Err("截屏快捷键不能与主面板呼出快捷键相同".into());
+    }
 
     // 主菜单收藏：只保留已知插件 id，去重并保持顺序
     const KNOWN_PLUGINS: &[&str] = &[
-        "clipboard", "notes", "translator", "calculator", "timestamp", "codec", "json", "password",
+        "clipboard", "notes", "translator", "screenshot", "calculator", "timestamp", "codec", "json",
+        "password",
     ];
     let mut favs: Vec<String> = Vec::new();
     for id in &settings.favorite_plugins {
@@ -521,6 +567,23 @@ fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Setting
         }
     }
 
+    // 3) 切换截屏快捷键（失败则回滚前面的呼出方式与开机自启，保持前后一致）
+    if settings.screenshot_hotkey != old.screenshot_hotkey {
+        if let Err(e) = register_screenshot_hotkey(&app, &state, &settings.screenshot_hotkey) {
+            if settings.hotkey != old.hotkey {
+                let _ = register_hotkey(&app, &state, &old.hotkey);
+            }
+            if settings.auto_start != old.auto_start {
+                let _ = if old.auto_start {
+                    app.autolaunch().enable()
+                } else {
+                    app.autolaunch().disable()
+                };
+            }
+            return Err(e);
+        }
+    }
+
     let mut store = state.store.lock().unwrap();
     let max = settings.clipboard_max_items;
     let orphans = trim_clip_items(&mut store.data.clipboard, max);
@@ -536,6 +599,11 @@ fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Setting
 #[tauri::command]
 fn get_active_hotkey(state: State<AppState>) -> String {
     state.active_hotkey.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn get_active_screenshot_hotkey(state: State<AppState>) -> String {
+    state.active_screenshot_hotkey.lock().unwrap().clone()
 }
 
 #[tauri::command]
@@ -579,22 +647,29 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        let hit = {
+                        let (main_hit, shot_hit) = {
                             let state = app.state::<AppState>();
                             let cur = state.hotkey.lock().unwrap();
-                            *cur == Some(*shortcut)
+                            let shot = state.screenshot_hotkey.lock().unwrap();
+                            (*cur == Some(*shortcut), *shot == Some(*shortcut))
                         };
-                        if hit {
+                        if main_hit {
                             toggle_main(app);
+                        } else if shot_hit {
+                            screenshot::start_capture(app.clone(), "region", 0);
                         }
                     }
                 })
                 .build(),
         )
+        .register_uri_scheme_protocol("qtshot", |_ctx, request| {
+            screenshot::protocol_response(&request)
+        })
         .invoke_handler(tauri::generate_handler![
             get_settings,
             update_settings,
             get_active_hotkey,
+            get_active_screenshot_hotkey,
             get_autostart_status,
             get_data_dir,
             hide_main,
@@ -618,11 +693,20 @@ pub fn run() {
             translate::translate,
             translate::translate_history_list,
             translate::translate_history_clear,
+            screenshot::screenshot_start,
+            screenshot::screenshot_cancel_countdown,
+            screenshot::screenshot_overlay_info,
+            screenshot::screenshot_overlay_ready,
+            screenshot::screenshot_close_all,
+            screenshot::screenshot_save_dir,
+            screenshot::screenshot_open_save_dir,
+            screenshot::screenshot_action,
         ])
         .setup(|app| {
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             let store = Store::load(dir);
             let hotkey = store.data.settings.hotkey.clone();
+            let shot_hotkey = store.data.settings.screenshot_hotkey.clone();
             app.manage(AppState {
                 store: Mutex::new(store),
                 last_text_hash: Mutex::new(None),
@@ -630,6 +714,8 @@ pub fn run() {
                 hotkey: Mutex::new(None),
                 active_hotkey: Mutex::new(String::new()),
                 main_creating: Mutex::new(false),
+                screenshot_hotkey: Mutex::new(None),
+                active_screenshot_hotkey: Mutex::new(String::new()),
             });
 
             // 呼出方式：先按用户设置注册；被占用时按顺序回退（最后兜底为「双击 Ctrl」，不会失败）
@@ -649,6 +735,21 @@ pub fn run() {
                 }
                 if !registered {
                     eprintln!("[QuickToolbox] 所有备用方式均失败，可通过托盘图标左键打开面板");
+                }
+            }
+
+            // 截屏快捷键：被占用时依次回退（空串表示用户主动关闭截屏热键）
+            if !shot_hotkey.is_empty() {
+                if let Err(e) = register_screenshot_hotkey(&handle, &state, &shot_hotkey) {
+                    eprintln!("[QuickToolbox] 注册截屏快捷键 {shot_hotkey} 失败: {e}，尝试备用方式");
+                    for alt in ["Ctrl+Alt+A", "Alt+A", "Ctrl+Shift+A", "F1"] {
+                        if alt == shot_hotkey {
+                            continue;
+                        }
+                        if register_screenshot_hotkey(&handle, &state, alt).is_ok() {
+                            break;
+                        }
+                    }
                 }
             }
 

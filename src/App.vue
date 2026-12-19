@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import Icon from "@/components/Icon.vue";
 import PinView from "@/components/PinView.vue";
+import ScreenshotOverlay from "@/components/ScreenshotOverlay.vue";
+import ScreenshotCountdown from "@/components/ScreenshotCountdown.vue";
 import SettingsModal from "@/components/SettingsModal.vue";
 import { api, errText } from "@/core/api";
 import { toast, toastKind, toastMessage } from "@/core/toast";
@@ -11,6 +13,7 @@ import { DEFAULT_FAVORITES, PLUGINS } from "@/plugins/registry";
 import ClipboardView from "@/plugins/clipboard/ClipboardView.vue";
 import NotesView from "@/plugins/notes/NotesView.vue";
 import TranslateView from "@/plugins/translator/TranslateView.vue";
+import ScreenshotView from "@/plugins/screenshot/ScreenshotView.vue";
 import CalculatorView from "@/plugins/calculator/CalculatorView.vue";
 import TimestampView from "@/plugins/timestamp/TimestampView.vue";
 import CodecView from "@/plugins/codec/CodecView.vue";
@@ -23,15 +26,23 @@ import MarketView from "@/views/MarketView.vue";
 // 便签窗的窗口 label 形如 "pin-<pinId>"，据此识别自己是哪个置顶便签
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-function resolvePinId(): string {
+function safeWindowLabel(): string {
   try {
-    const label = getCurrentWindow().label;
-    return label.startsWith("pin-") ? label.slice(4) : "";
+    return getCurrentWindow().label;
   } catch {
     return "";
   }
 }
-const pinId = resolvePinId();
+const winLabel = safeWindowLabel();
+const pinId = winLabel.startsWith("pin-") ? winLabel.slice(4) : "";
+const shotOverlayIndex = winLabel.startsWith("shot-overlay-")
+  ? Number(winLabel.slice("shot-overlay-".length))
+  : -1;
+const countdownSecs = winLabel.startsWith("shot-countdown-")
+  ? Math.max(1, Number(winLabel.slice("shot-countdown-".length)) || 3)
+  : 0;
+/** 独立全屏 / 小窗（置顶便签、截屏覆盖层、截屏倒计时）不启动主面板逻辑 */
+const standaloneWindow = Boolean(pinId) || shotOverlayIndex >= 0 || countdownSecs > 0;
 
 const active = ref<PluginId>("home");
 const settingsOpen = ref(false);
@@ -122,7 +133,7 @@ function onGlobalKeydown(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
-  if (pinId) return; // 置顶便签窗不挂主面板的事件
+  if (standaloneWindow) return; // 置顶便签窗 / 截屏覆盖层不挂主面板的事件
 
   try {
     settings.value = await api.getSettings();
@@ -146,7 +157,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PinView v-if="pinId" :pin-id="pinId" />
+  <ScreenshotCountdown v-if="countdownSecs > 0" :seconds="countdownSecs" />
+  <ScreenshotOverlay v-else-if="shotOverlayIndex >= 0" :index="shotOverlayIndex" />
+  <PinView v-else-if="pinId" :pin-id="pinId" />
 
   <div v-else class="shell">
     <aside class="rail">
@@ -232,6 +245,7 @@ onBeforeUnmount(() => {
           :key="translateSeq"
           :initial-text="translatePrefill"
         />
+        <ScreenshotView v-else-if="active === 'screenshot'" />
         <CalculatorView v-else-if="active === 'calculator'" />
         <TimestampView v-else-if="active === 'timestamp'" />
         <CodecView v-else-if="active === 'codec'" />

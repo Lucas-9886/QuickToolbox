@@ -7,6 +7,8 @@ import type {
   PinData,
   PinEntry,
   Settings,
+  ShotActionResult,
+  ShotOverlayInfo,
   TranslateHistoryItem,
   TranslateResult,
 } from "./types";
@@ -26,6 +28,7 @@ export const api = {
   getSettings: () => call<Settings>("get_settings"),
   updateSettings: (settings: Settings) => call<Settings>("update_settings", { settings }),
   getActiveHotkey: () => call<string>("get_active_hotkey"),
+  getActiveScreenshotHotkey: () => call<string>("get_active_screenshot_hotkey"),
   getAutostartStatus: () => call<boolean>("get_autostart_status"),
   getDataDir: () => call<string>("get_data_dir"),
   hideMain: () => call<void>("hide_main"),
@@ -59,6 +62,18 @@ export const api = {
     call<TranslateResult>("translate", { text, from: from ?? null, to: to ?? null }),
   translateHistory: () => call<TranslateHistoryItem[]>("translate_history_list"),
   translateHistoryClear: () => call<void>("translate_history_clear"),
+
+  // ---- 高级截屏 ----
+  screenshotStart: (mode: "region" | "full" = "region", delayMs = 0) =>
+    call<void>("screenshot_start", { mode, delayMs }),
+  screenshotCancelCountdown: () => call<void>("screenshot_cancel_countdown"),
+  screenshotOverlayInfo: (index: number) => call<ShotOverlayInfo>("screenshot_overlay_info", { index }),
+  screenshotOverlayReady: (index: number) => call<void>("screenshot_overlay_ready", { index }),
+  screenshotCloseAll: () => call<void>("screenshot_close_all"),
+  screenshotSaveDir: () => call<string>("screenshot_save_dir"),
+  screenshotOpenSaveDir: () => call<void>("screenshot_open_save_dir"),
+  screenshotAction: (action: "copy" | "pin" | "save", pngBase64: string) =>
+    call<ShotActionResult>("screenshot_action", { action, pngBase64 }),
 };
 
 /** 把后端返回的错误统一成可读字符串 */
