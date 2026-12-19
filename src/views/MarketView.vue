@@ -94,7 +94,12 @@ async function resetDefault() {
         </div>
       </div>
       <div class="market-head-right">
-        <span class="market-count">已启用 <b>{{ enabledCount }}</b> / {{ PLUGINS.length }}</span>
+        <div class="market-stat">
+          <span class="market-count">已启用 <b>{{ enabledCount }}</b> / {{ PLUGINS.length }}</span>
+          <span class="market-progress" aria-hidden="true">
+            <i :style="{ width: `${(enabledCount / PLUGINS.length) * 100}%` }" />
+          </span>
+        </div>
         <button class="btn-ghost sm" :disabled="!!savingId" @click="resetDefault">
           <Icon name="refresh" :size="13" />
           恢复默认
@@ -106,7 +111,11 @@ async function resetDefault() {
       <section v-for="g in groups" :key="g" class="market-group">
         <div class="market-group-head">
           <span class="market-group-title">{{ GROUP_META[g].title }}</span>
+          <span class="market-group-count">
+            {{ groupPlugins(g).filter((p) => isFav(p.id)).length }}/{{ groupPlugins(g).length }}
+          </span>
           <span class="market-group-desc">{{ GROUP_META[g].desc }}</span>
+          <span class="market-group-line" aria-hidden="true" />
         </div>
         <div class="market-grid">
           <div
@@ -114,9 +123,10 @@ async function resetDefault() {
             :key="p.id"
             class="market-card"
             :class="{ on: isFav(p.id) }"
+            :style="{ '--accent': p.accent }"
           >
             <div class="mc-top">
-              <div class="pc-icon" :style="{ background: `${p.accent}22`, color: p.accent }">
+              <div class="pc-icon" :style="{ '--accent': p.accent }">
                 <Icon :name="p.icon" :size="19" />
               </div>
               <div class="mc-name-wrap">

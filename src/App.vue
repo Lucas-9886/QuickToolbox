@@ -158,6 +158,7 @@ onBeforeUnmount(() => {
           class="rail-btn"
           :class="{ active: active === 'home' }"
           title="首页"
+          aria-label="首页"
           @click="openPlugin('home')"
         >
           <Icon name="home" :size="19" />
@@ -168,6 +169,7 @@ onBeforeUnmount(() => {
           class="rail-btn"
           :class="{ active: active === p.id }"
           :title="p.name"
+          :aria-label="p.name"
           @click="openPlugin(p.id)"
         >
           <Icon :name="p.icon" :size="19" />
@@ -177,13 +179,14 @@ onBeforeUnmount(() => {
           class="rail-btn"
           :class="{ active: active === 'market' }"
           title="插件市场"
+          aria-label="插件市场"
           @click="openPlugin('market')"
         >
           <Icon name="market" :size="19" />
         </button>
       </nav>
       <div class="rail-bottom">
-        <button class="rail-btn" title="设置" @click="openSettings">
+        <button class="rail-btn" title="设置" aria-label="设置" @click="openSettings">
           <Icon name="settings" :size="19" />
         </button>
       </div>
@@ -200,6 +203,7 @@ onBeforeUnmount(() => {
           >
             <Icon name="chevron-right" :size="12" class="flip" />
           </button>
+          <span class="title-dot" :class="{ live: active === 'home' }" aria-hidden="true" />
           <span>{{ currentTitle }}</span>
         </div>
         <button class="icon-btn" title="收起 (Esc)" @click="api.hideMain()">

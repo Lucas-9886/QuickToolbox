@@ -126,12 +126,12 @@ mod double_tap {
                 toggle_main(&app);
             }
         });
-        // 轮询线程：约 25ms 采样一次修饰键状态（比低级键盘钩子更稳：不会被系统静默卸载）
+        // 轮询线程：约 15ms 采样一次修饰键状态（比低级键盘钩子更稳：不会被系统静默卸载）
         std::thread::spawn(move || {
             let mut mod_down = false;
             let mut last_press_ms: u64 = 0;
             loop {
-                std::thread::sleep(Duration::from_millis(25));
+                std::thread::sleep(Duration::from_millis(15));
                 let mode = DOUBLE_MODE.load(Ordering::Relaxed);
                 if mode == DOUBLE_NONE {
                     mod_down = false;

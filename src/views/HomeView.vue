@@ -295,11 +295,15 @@ onBeforeUnmount(() => {
     <div class="home-hero">
       <div class="brand-row">
         <div class="brand-logo">
-          <Icon name="zap" :size="20" />
+          <Icon name="zap" :size="25" />
         </div>
         <div class="brand-text">
+          <div class="brand-kicker">LOCAL WORKSPACE · PRIVATE BY DESIGN</div>
           <h1>QuickToolbox</h1>
-          <p>本地效率工具箱 · 已启用 {{ plugins.length }} 个插件</p>
+          <p class="brand-sub">
+            <span class="live-dot" aria-hidden="true" />
+            本地效率工具箱 · 已启用 <b>{{ plugins.length }}</b> 个插件
+          </p>
         </div>
       </div>
 
@@ -324,18 +328,22 @@ onBeforeUnmount(() => {
 
     <template v-if="!trimmed">
       <div class="home-scroll">
-        <div v-if="plugins.length" class="cards">
+        <div v-if="plugins.length" class="cards" :class="`count-${Math.min(plugins.length, 5)}`">
           <button
-            v-for="p in plugins"
+            v-for="(p, i) in plugins"
             :key="p.id"
             class="plugin-card"
+            :style="{ '--accent': p.accent, '--i': i }"
             @click="emit('open', { id: p.id })"
           >
             <div class="pc-top">
-              <div class="pc-icon" :style="{ background: `${p.accent}22`, color: p.accent }">
-                <Icon :name="p.icon" :size="20" />
+              <div class="pc-icon" :style="{ '--accent': p.accent }">
+                <Icon :name="p.icon" :size="21" />
               </div>
               <div class="pc-name">{{ p.name }}</div>
+              <span class="pc-arrow" aria-hidden="true">
+                <Icon name="arrow-up-right" :size="14" />
+              </span>
             </div>
             <div class="pc-tag">{{ p.tagline }}</div>
             <div class="pc-desc">{{ p.description }}</div>
@@ -355,7 +363,7 @@ onBeforeUnmount(() => {
           <span><kbd class="kbd sm">↑</kbd><kbd class="kbd sm">↓</kbd> 选择</span>
           <span><kbd class="kbd sm">Enter</kbd> 确认</span>
           <span><kbd class="kbd sm">Esc</kbd> 收起</span>
-          <span>所有数据仅保存在本机</span>
+          <span class="privacy"><Icon name="lock" :size="11" /> 所有数据仅保存在本机</span>
         </div>
       </div>
     </template>

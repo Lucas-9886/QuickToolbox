@@ -110,7 +110,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - 用 PowerShell 模拟鼠标、截屏前必须先调用 `SetProcessDPIAware()`；本机 3840×2160 @ 200% 缩放，不声明会坐标偏差 2 倍
 - 主窗口逻辑尺寸 920×620（物理 1848×1252），屏幕居中；首次呼出前 `FindWindow("Tauri Window","QuickToolbox")` 找不到窗口属正常；便签窗默认逻辑 360×260
 - 主窗口由 Rust 动态创建（`MAIN_LABEL = "main"`），隐藏释放后再次呼出会重建；`tauri.conf.json` 里不要重新加静态窗口，否则会破坏低内存模式
-- 默认呼出方式是「双击 Ctrl」（`GetAsyncKeyState` 25ms 轮询）；自动化时 `keybd_event` 需保持按下 ≥ 35ms 再抬起，两次点击间隔约 160ms 最稳。不要用瞬时按下+抬起模拟（可能短于轮询周期）
+- 默认呼出方式是「双击 Ctrl」（`GetAsyncKeyState` 15ms 轮询）；自动化时 `keybd_event` 需保持按下 ≥ 45ms 再抬起，两次点击间隔约 160ms 最稳。不要用瞬时按下+抬起模拟（可能短于轮询周期）
 - `Alt+Space` 在本机被 uTools 占用，不要在测试里假设 `Alt+Space` 是本程序快捷键
 - 结束进程不要用 `taskkill` / `Stop-Process`（沙箱里可能挂起），用后台任务里 `$p.Kill()`
 - 模拟粘贴中文时用 `Set-Clipboard` + `Ctrl+V`，不要用 `SendKeys`（当前中文输入法会触发候选栏）
@@ -125,7 +125,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 | 便签窗大小异常 | 逻辑像素 / 物理像素混用 | `width` / `height` 用逻辑像素；`Resized` 按 `scale_factor` 换算；`x` / `y` 保持物理像素 |
 | 首页统计显示旧数据 | 窗口隐藏启动时事件早于页面加载 | 监听窗口聚焦 + `clipboard-changed` 事件刷新 |
 | `Alt+Space` 呼出的是 uTools | 快捷键被占用 | 默认 `DoubleCtrl`（不占系统热键）+ 组合键失败回退探测，首页显示实际生效键 |
-| 双击 Ctrl 第一次能呼出、之后无反应 / 键盘钩子失联 | `WH_KEYBOARD_LL` 回调超时会被 Windows 静默卸载（且无法感知） | 不要回退到低级键盘钩子；使用现有 `GetAsyncKeyState` 25ms 轮询（`double_tap` 模块）。轮询扫描其它按键时要跳过通用修饰键 VK：`0x10` Shift / `0x11` Ctrl / `0x12` Alt，否则 Ctrl 自己会被当成「其它键」 |
+| 双击 Ctrl 第一次能呼出、之后无反应 / 键盘钩子失联 | `WH_KEYBOARD_LL` 回调超时会被 Windows 静默卸载（且无法感知） | 不要回退到低级键盘钩子；使用现有 `GetAsyncKeyState` 15ms 轮询（`double_tap` 模块）。轮询扫描其它按键时要跳过通用修饰键 VK：`0x10` Shift / `0x11` Ctrl / `0x12` Alt，否则 Ctrl 自己会被当成「其它键」 |
 | 隐藏释放窗口后整个程序退出 | 销毁最后一个窗口触发默认退出 | 保留 `RunEvent::ExitRequested` 中的 `prevent_exit()`（仅在 `code.is_none()` 时）；退出走 `app.exit(0)` |
 | 首次呼出瞬间就被失焦隐藏 | 新窗口尚未拿到前台焦点 | 保留 `LAST_SHOW_MS` + `mark_shown()` 的 600ms 失焦宽限 |
 | 首次构建后找不到主窗口声明 | 已改为按需创建 | 主窗口只在 `create_main_window()` 中动态创建，`tauri.conf.json` 的 `windows` 保持 `[]` |

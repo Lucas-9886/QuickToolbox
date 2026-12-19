@@ -32,7 +32,10 @@ export type IconName =
   | "fit"
   | "heart"
   | "heart-filled"
-  | "market";
+  | "market"
+  | "sparkles"
+  | "arrow-up-right"
+  | "lock";
 
 export const ICON_PATHS: Record<IconName, string> = {
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/>',
@@ -80,4 +83,9 @@ export const ICON_PATHS: Record<IconName, string> = {
     '<path fill="currentColor" d="M12 20.3s-7.2-4.3-9.1-8.4C1.5 8.7 3.5 5.2 7 5.2c2 0 3.7 1.1 5 2.9 1.3-1.8 3-2.9 5-2.9 3.5 0 5.5 3.5 4.1 6.7-1.9 4.1-9.1 8.4-9.1 8.4z"/>',
   market:
     '<path d="M4 9.5l1.6-5h12.8L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.6 12.6v6.9h12.8v-6.9"/><path d="M9.6 19.5v-4.3h4.8v4.3"/>',
+  sparkles:
+    '<path d="M11 3.5l1.8 4.9 4.9 1.8-4.9 1.8L11 16.9 9.2 12 4.3 10.2l4.9-1.8z"/><path d="M18.2 14.4l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/><path d="M5.2 16.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z"/>',
+  "arrow-up-right": '<path d="M7 17L17 7"/><path d="M9.5 7H17v7.5"/>',
+  lock:
+    '<rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.2 10.5V8.2a3.8 3.8 0 0 1 7.6 0v2.3"/><circle cx="12" cy="15.2" r="1.1"/>',
 };

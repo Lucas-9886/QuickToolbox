@@ -4,6 +4,7 @@
 
 - 技术栈：**Tauri 2（Rust）+ Vue 3 + TypeScript + Vite**
 - 运行时：Windows 自带 WebView2（无需内嵌 Chromium）；主窗口按需创建、隐藏后自动释放界面
+- 视觉：**Aurora Glass** 极光玻璃设计 —— 极光渐变背景 + 细颗粒噪点 + 双层高光玻璃卡片（v0.3.1 焕新）
 - 数据：全部保存在本机 `%APPDATA%\com.quicktoolbox.desktop\`（`data.json` + `images/`），不联网（翻译除外）
 
 ## 功能一览
@@ -61,7 +62,7 @@ npm run tauri:build  # 发布构建（生成 exe 与 NSIS 安装包）
 构建产物：
 
 - 可执行文件：`src-tauri\target\release\quick-toolbox.exe`
-- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_0.3.0_x64-setup.exe`
+- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_0.3.1_x64-setup.exe`
 
 ## 使用说明
 
@@ -103,7 +104,7 @@ D:\QuickToolbox
 │  │  └─ password/PasswordView.vue        密码生成器
 │  ├─ views/HomeView.vue      首页（统一搜索 + 已收藏插件卡片）
 │  ├─ views/MarketView.vue    插件市场（爱心收藏 / 恢复默认 / 打开）
-│  └─ styles/global.css       设计系统（暗色玻璃质感）
+│  └─ styles/global.css       设计系统（Aurora Glass 极光玻璃质感）
 └─ src-tauri/                 Rust 后端
    ├─ Cargo.toml / build.rs / tauri.conf.json
    ├─ capabilities/default.json  权限（main + pin-* 窗口）
@@ -127,6 +128,6 @@ D:\QuickToolbox
 
 ## 迭代与路线图
 
-- 版本计划：`docs/ROADMAP.md`（v0.3 插件市场 / 开机自启 / 低内存 → v0.4 插件化与可扩展）
+- 版本计划：`docs/ROADMAP.md`（v0.3.1 Aurora Glass 视觉焕新 → v0.4 插件化与可扩展）
 - 迭代开发手册：`docs/DEV_GUIDE.md`（环境、命令、发版步骤、真机验收清单、已知坑）
-- 变更记录：`CHANGELOG.md`；源码使用 Git 管理（`main` 分支，`v0.1.0` / `v0.2.0` / `v0.3.0` 标签）
+- 变更记录：`CHANGELOG.md`；源码使用 Git 管理（`main` 分支，`v0.1.0` / `v0.2.0` / `v0.3.0` / `v0.3.1` 标签）

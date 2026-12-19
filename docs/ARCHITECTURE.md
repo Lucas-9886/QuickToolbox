@@ -11,7 +11,7 @@
 │                                                                                     │
 │  lib.rs                                                                              │
 │   ├─ 呼出方式                                                                         │
-│   │    · 双击修饰键（默认 DoubleCtrl）：GetAsyncKeyState 25ms 轮询（无键盘钩子/热键占用）│
+│   │    · 双击修饰键（默认 DoubleCtrl）：GetAsyncKeyState 15ms 轮询（无键盘钩子/热键占用）│
 │   │    · 组合键：tauri-plugin-global-shortcut 全局热键 → toggle_main()                │
 │   ├─ 开机自启（tauri-plugin-autostart）→ 注册表 HKCU\...\Run 的 QuickToolbox 值      │
 │   ├─ 按需窗口：首次 toggle → 后台线程创建主窗口；隐藏 3.2s 后销毁释放 WebView2        │
@@ -167,9 +167,10 @@
 5. **翻译引擎可插拔（国内优先）**：`translate_provider` 选择引擎；`auto` 依次尝试 彩云小译（国内直连，免 Key 测试 Token，可配置正式 Token）→ Google（公共接口，免 Key）→ MyMemory（免 Key 兜底），失败自动降级并把各引擎错误合并反馈；另有 百度翻译开放平台（国内，AppID + 密钥，免费额度）、DeepL、OpenAI 兼容大模型（设置页内置 智谱 GLM-4-Flash / 硅基流动 Qwen / DeepSeek / Ollama 本地 预设）。彩云小译仅支持中英互译方向（`auto2zh` / `zh2en`）。
 6. **置顶窗与条目解耦**：`PinEntry` 引用 `itemId`，一条剪贴板可以置顶为一个独立便签窗；条目被删除时联动关闭对应窗口，应用重启时按持久化的位置尺寸恢复。
 7. **窗口命令必须 async**：`WebviewWindowBuilder::build()`、`primary_monitor()`、`set_size/set_position` 等会同步等待事件循环处理，如果在主线程同步命令里调用会**死锁**（窗口只剩白色空壳）。因此 `clipboard_pin_to_desktop`、`pin_close`、`pin_set_always_on_top`、`hide_main` 等都声明为 `async fn`（Tauri 在异步线程池执行）；`restore_pins()` 则在独立线程中延迟 500ms 执行。
-8. **呼出方式与防冲突**：默认 `DoubleCtrl`（双击 Ctrl），通过 25ms 轮询 `GetAsyncKeyState` 检测修饰键的「按下 → 松开 → 再按下」（460ms 内，且中间不按其它键；空闲时跳过整表扫描）。不安装低级键盘钩子（`WH_KEYBOARD_LL` 回调超时会被 Windows 静默卸载，观测到窗口显示后钩子失联），也不注册全局热键，因此不与 uTools 等应用抢 Key。组合键走 `tauri-plugin-global-shortcut`：`register_hotkey` 先 `register(new)` 成功后才 `unregister(old)`，失败时保持旧方式并回报中文错误；启动回退链 `Ctrl+Alt+Q → Alt+Q → Ctrl+Alt+Space → Ctrl+Shift+Space → DoubleCtrl`。
+8. **呼出方式与防冲突**：默认 `DoubleCtrl`（双击 Ctrl），通过 15ms 轮询 `GetAsyncKeyState` 检测修饰键的「按下 → 松开 → 再按下」（460ms 内，且中间不按其它键；空闲时跳过整表扫描）。不安装低级键盘钩子（`WH_KEYBOARD_LL` 回调超时会被 Windows 静默卸载，观测到窗口显示后钩子失联），也不注册全局热键，因此不与 uTools 等应用抢 Key。组合键走 `tauri-plugin-global-shortcut`：`register_hotkey` 先 `register(new)` 成功后才 `unregister(old)`，失败时保持旧方式并回报中文错误；启动回退链 `Ctrl+Alt+Q → Alt+Q → Ctrl+Alt+Space → Ctrl+Shift+Space → DoubleCtrl`。
 9. **开机自启**：`tauri-plugin-autostart`（v2.7）写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值名 `QuickToolbox`，值为当前 exe 带引号路径；设置页读取 `get_autostart_status` 的真实系统状态。
-10. **低内存**：主窗口懒创建 + 隐藏 3.2s 后销毁 WebView2；常驻进程仅托盘与一个 25ms 轮询线程，实测隐藏释放后 WS ≈ 28 MB / Private ≈ 7 MB，首启未开窗 WS ≈ 15 MB / Private ≈ 3.4 MB。
+10. **低内存**：主窗口懒创建 + 隐藏 3.2s 后销毁 WebView2；常驻进程仅托盘与一个 15ms 轮询线程，实测隐藏释放后 WS ≈ 28 MB / Private ≈ 7 MB，首启未开窗 WS ≈ 15 MB / Private ≈ 3.4 MB。
+11. **Aurora Glass 视觉系统（v0.3.1）**：全站样式集中在 `src/styles/global.css`，顶部保留基础组件规则，末尾「Aurora Glass 视觉焕新」段以同优先级后置覆盖提供新皮肤。设计令牌：极光径向渐变 + SVG `feTurbulence` 噪点（`mix-blend-mode: overlay`）、玻璃卡片（渐变表面 + 发丝描边 + 顶部高光 + 深投影）、主题色 `--accent` 由模板内联到卡片（`color-mix` 派生图标底色/边框/辉光）；`@keyframes card-rise` 与 `heart-pop` 提供克制的入场/点亮反馈，并遵循 `prefers-reduced-motion`。侧栏 `.rail-btn` 设 `flex: none` 防止收藏较多时被 flex 压缩。
 
 ## 7. 插件机制：如何新增一个插件
 

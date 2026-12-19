@@ -171,7 +171,7 @@ async function save() {
     <div class="modal">
       <div class="modal-head">
         <div class="modal-title">
-          <Icon name="settings" :size="16" />
+          <span class="modal-title-icon"><Icon name="settings" :size="16" /></span>
           设置
         </div>
         <button class="icon-btn" title="关闭" @click="emit('close')">
