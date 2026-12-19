@@ -2,7 +2,7 @@
 
 > 目标：做一个「本地可用、足够轻量、照着 uTools 形态来」的效率工具箱。
 > 核心是三个插件：剪贴板（含置顶到桌面、图片放大预览）、备忘录、翻译（国内免费源优先）；
-> 另有计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具。除翻译外全部离线运行。
+> 另有计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具（通过插件市场按需加入主菜单）。除翻译外全部离线运行。
 
 ## 1. 总览
 
@@ -10,11 +10,16 @@
 ┌────────────────────────────── 主进程 (Rust / Tauri 2) ──────────────────────────────┐
 │                                                                                     │
 │  lib.rs                                                                              │
-│   ├─ 全局快捷键（tauri-plugin-global-shortcut）  Alt+Q → toggle_main()             │
-│   ├─ 系统托盘（TrayIconBuilder + Menu）  左键切换显示；菜单直达插件 / 退出            │
+│   ├─ 呼出方式                                                                         │
+│   │    · 双击修饰键（默认 DoubleCtrl）：GetAsyncKeyState 25ms 轮询（无键盘钩子/热键占用）│
+│   │    · 组合键：tauri-plugin-global-shortcut 全局热键 → toggle_main()                │
+│   ├─ 开机自启（tauri-plugin-autostart）→ 注册表 HKCU\...\Run 的 QuickToolbox 值      │
+│   ├─ 按需窗口：首次 toggle → 后台线程创建主窗口；隐藏 3.2s 后销毁释放 WebView2        │
+│   │    · RunEvent::ExitRequested（code=None）→ prevent_exit，保证销窗不退出进程      │
+│   ├─ 系统托盘（TrayIconBuilder + Menu）  左键切换显示；菜单直达插件 / 插件市场 / 退出 │
 │   ├─ 单实例（tauri-plugin-single-instance）  再次启动 → 唤起已有窗口                  │
 │   ├─ 窗口事件（on_window_event）                                                     │
-│   │    · main 失焦 → hide（设置可关，dev 模式不触发）                                  │
+│   │    · main 失焦 → hide（设置可关，显示后 600ms 宽限，dev 模式不触发）              │
 │   │    · pin-* Moved/Resized → 持久化窗口位置尺寸                                     │
 │   │    · pin-* Destroyed → 清理置顶记录                                               │
 │   ├─ clipboard.rs   轮询线程 350ms  →  record_text / record_image  →  广播事件         │
@@ -31,14 +36,16 @@
 │                                                                                       │
 │  App.vue                                                                              │
 │   ├─ 通过窗口 label（pin-*）识别桌面便签窗 → PinView；否则主面板外壳                  │
-│   ├─ 左侧栏（首页 / 剪贴板 / 备忘录 / 翻译 / 计算器 / 时间戳 / 编解码 / JSON / 密码 / 设置）│
-│   ├─ 视图路由：HomeView / ClipboardView / NotesView / TranslateView / 5 个离线小工具   │
+│   ├─ 读取 settings.favoritePlugins → 左侧栏仅显示收藏的插件 + 分隔线 + 插件市场按钮   │
+│   ├─ 视图路由：HomeView / MarketView / ClipboardView / NotesView / TranslateView / 5 个小工具│
 │   ├─ 全局键盘：Esc 关闭弹窗 → 返回首页 → 收起窗口                                      │
-│   └─ 监听事件 "navigate"（托盘菜单触发跳转）                                           │
+│   └─ 监听事件 "navigate"（托盘菜单触发跳转，支持 "market"）                             │
 │                                                                                       │
 │  core/api.ts   所有 invoke 命令的唯一封装（类型安全）                                  │
 │  core/types.ts 与 Rust serde camelCase 结构一一对应                                    │
-│  plugins/registry.ts  插件元数据注册表（8 个插件）                                     │
+│  plugins/registry.ts  插件元数据注册表（8 个插件，group: core|tool，DEFAULT_FAVORITES） │
+│  views/MarketView.vue  插件市场（爱心收藏、恢复默认、打开）                             │
+│  components/SettingsModal.vue  快捷键录制器 / 预设 chips / 启动与性能 / 翻译引擎配置     │
 │  plugins/calculator/eval.ts  算式求值器（递归下降，首页统一搜索共用）                   │
 │  plugins/{timestamp,codec,json,password}  纯前端离线工具（无需后端命令）               │
 └───────────────────────────────────────────────────────────────────────────────────────┘
@@ -48,9 +55,11 @@
 
 | label | 尺寸 | 属性 | 用途 |
 | --- | --- | --- | --- |
-| `main` | 920×620（不可缩放） | 无边框、透明、置顶、跳过任务栏、启动隐藏、居中 | 主面板（启动器 + 插件视图） |
+| `main` | 920×620（不可缩放） | 无边框、透明、置顶、跳过任务栏、居中；**按需创建**，不在 `tauri.conf.json` 静态声明 | 主面板（启动器 + 插件视图）；隐藏 ~3.2s 后被销毁以释放内存 |
 | `pin-<pinId>` | 默认 360×260（可缩放、最小 200×120） | 无边框、透明、跳过任务栏、可切换总在最前 | 剪贴板条目置顶便签窗 |
 
+- **主窗口生命周期**：应用启动时不创建任何窗口；首次呼出时 `show_main()` 用 `main_creating` 互斥标记防重入，在独立线程里 `WebviewWindowBuilder::build()`（get_webview_window 找不到时返回 None）。显示时记录 `LAST_SHOW_MS`，600ms 宽限内忽略失焦隐藏。隐藏后调用 `schedule_release_main()`：延迟 3.2s 若仍不可见且 `releaseOnHide=true`，调用 `w.close()` 销毁窗口（触发 `Destroyed` 后从 Tauri 窗口表移除），下次呼出重新创建。
+- `RunEvent::ExitRequested` 且 `code` 为 `None`（所有窗口关闭造成的退出）时 `api.prevent_exit()`，所以销毁主窗口不会结束托盘进程；托盘「退出」和 `quit` 命令走 `app.exit(0)` 可正常退出。
 - 所有窗口加载同一份前端；`pin-*` 不靠 URL 传参，前端通过窗口 label（`pin-<pinId>`，`getCurrentWindow().label`）识别并进入 `PinView`。
 - 主面板与便签窗均使用 `transparent + decorations(false)` 的自绘圆角外壳。
 - 权限在 `src-tauri/capabilities/default.json` 中声明，作用窗口为 `main` 与 `pin-*`；创建/销毁/定位窗口全部在 Rust 端完成，前端不直接操作窗口句柄。
@@ -61,7 +70,10 @@
 ```jsonc
 {
   "settings": {
-    "hotkey": "Alt+Q",
+    "hotkey": "DoubleCtrl",               // DoubleCtrl/DoubleAlt/DoubleShift 或 "Ctrl+Alt+K" 等组合键
+    "autoStart": false,                   // 开机自启（与注册表 Run 项同步）
+    "releaseOnHide": true,                // 隐藏后释放主窗口内存（低内存模式）
+    "favoritePlugins": ["clipboard", "notes", "translator"], // 显示在主菜单的插件
     "clipboardMaxItems": 500,
     "translateProvider": "auto",          // auto | caiyun | google | mymemory | baidu | deepl | llm
     "caiyunToken": "",                    // 留空使用官方免 Key 测试 Token
@@ -101,7 +113,9 @@
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
 | `get_settings` | – | `Settings` | 读取设置 |
-| `update_settings` | `settings: Settings` | `Settings` | 保存设置；若快捷键变化会先注册新键再注销旧键，失败时旧键保持可用 |
+| `update_settings` | `settings: Settings` | `Settings` | 保存设置；开机自启变化时先同步系统 Run 项（失败回滚并报错）；快捷键变化时先注册新方式再注销旧方式，失败则回滚自启并保持旧方式可用；`favoritePlugins` 白名单去重；随后裁剪剪贴板 |
+| `get_active_hotkey` | – | `string` | 当前实际生效的呼出方式（含启动回退结果） |
+| `get_autostart_status` | – | `boolean` | 读取系统真实开机自启状态 |
 | `get_data_dir` | – | `string` | 数据目录绝对路径 |
 | `hide_main` / `show_main_cmd` | – | – | 收起 / 显示主面板 |
 | `copy_text` | `text: string` | – | 写入系统剪贴板（不抑制记录，会被记入剪贴板历史） |
@@ -141,7 +155,7 @@
 | 事件 | 载荷 | 监听方 | 含义 |
 | --- | --- | --- | --- |
 | `clipboard-changed` | – | `ClipboardView` | 剪贴板历史有新增/删除/清空，重新拉取列表（250ms 防抖） |
-| `navigate` | `"clipboard" \| "notes" \| "translator"` | `App.vue` | 托盘菜单要求跳转到指定插件 |
+| `navigate` | `"clipboard" \| "notes" \| "translator" \| "market"` | `App.vue` | 托盘菜单要求跳转到指定插件 / 插件市场 |
 
 ## 6. 关键设计决策
 
@@ -153,16 +167,18 @@
 5. **翻译引擎可插拔（国内优先）**：`translate_provider` 选择引擎；`auto` 依次尝试 彩云小译（国内直连，免 Key 测试 Token，可配置正式 Token）→ Google（公共接口，免 Key）→ MyMemory（免 Key 兜底），失败自动降级并把各引擎错误合并反馈；另有 百度翻译开放平台（国内，AppID + 密钥，免费额度）、DeepL、OpenAI 兼容大模型（设置页内置 智谱 GLM-4-Flash / 硅基流动 Qwen / DeepSeek / Ollama 本地 预设）。彩云小译仅支持中英互译方向（`auto2zh` / `zh2en`）。
 6. **置顶窗与条目解耦**：`PinEntry` 引用 `itemId`，一条剪贴板可以置顶为一个独立便签窗；条目被删除时联动关闭对应窗口，应用重启时按持久化的位置尺寸恢复。
 7. **窗口命令必须 async**：`WebviewWindowBuilder::build()`、`primary_monitor()`、`set_size/set_position` 等会同步等待事件循环处理，如果在主线程同步命令里调用会**死锁**（窗口只剩白色空壳）。因此 `clipboard_pin_to_desktop`、`pin_close`、`pin_set_always_on_top`、`hide_main` 等都声明为 `async fn`（Tauri 在异步线程池执行）；`restore_pins()` 则在独立线程中延迟 500ms 执行。
-8. **快捷键热切换与回退**：默认 `Alt+Q`（避开 uTools 等占用的 `Alt+Space`）。`register_hotkey` 先 `register(new)` 成功后才 `unregister(old)`，失败（被占用/非法）时保持旧键继续可用，设置不落盘并回报错误；启动时若保存的快捷键不可用，按 `Alt+Q → Ctrl+Alt+Space → Alt+Space → Ctrl+Shift+Space` 依次回退，全部被占用时仍可用托盘图标左键打开面板。
+8. **呼出方式与防冲突**：默认 `DoubleCtrl`（双击 Ctrl），通过 25ms 轮询 `GetAsyncKeyState` 检测修饰键的「按下 → 松开 → 再按下」（460ms 内，且中间不按其它键；空闲时跳过整表扫描）。不安装低级键盘钩子（`WH_KEYBOARD_LL` 回调超时会被 Windows 静默卸载，观测到窗口显示后钩子失联），也不注册全局热键，因此不与 uTools 等应用抢 Key。组合键走 `tauri-plugin-global-shortcut`：`register_hotkey` 先 `register(new)` 成功后才 `unregister(old)`，失败时保持旧方式并回报中文错误；启动回退链 `Ctrl+Alt+Q → Alt+Q → Ctrl+Alt+Space → Ctrl+Shift+Space → DoubleCtrl`。
+9. **开机自启**：`tauri-plugin-autostart`（v2.7）写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值名 `QuickToolbox`，值为当前 exe 带引号路径；设置页读取 `get_autostart_status` 的真实系统状态。
+10. **低内存**：主窗口懒创建 + 隐藏 3.2s 后销毁 WebView2；常驻进程仅托盘与一个 25ms 轮询线程，实测隐藏释放后 WS ≈ 28 MB / Private ≈ 7 MB，首启未开窗 WS ≈ 15 MB / Private ≈ 3.4 MB。
 
 ## 7. 插件机制：如何新增一个插件
 
-当前插件为**静态注册**（编译进同一个小体积前端包，本地即用、零加载开销）。纯前端工具（计算器 / 时间戳 / 编解码 / JSON / 密码）不需要任何 Rust 命令；需要后端能力的插件再补第 1、2 步：
+当前插件为**静态注册 + 本地插件市场收藏**（编译进同一个小体积前端包，本地即用、零加载开销；市场不联网，爱心收藏写入 `settings.favoritePlugins`，首页与侧栏只展示收藏项，未收藏的留在市场随时可加回）。纯前端工具（计算器 / 时间戳 / 编解码 / JSON / 密码）不需要任何 Rust 命令；需要后端能力的插件再补第 1、2 步：
 
 1. （可选）在 `src-tauri/src/` 新建模块实现命令，并在 `lib.rs` 的 `generate_handler!` 中登记；
 2. （可选）在 `src/core/api.ts` 增加类型化封装，`src/core/types.ts` 增加类型；
 3. 在 `src/plugins/<name>/` 编写视图组件（`.view` 布局，参考现有插件；共享样式见 `global.css` 的「小工具公共样式」）；
-4. 在 `src/plugins/registry.ts` 的 `PLUGINS` 中登记元数据（id / 名称 / 图标 / 主色）；
+4. 在 `src/plugins/registry.ts` 的 `PLUGINS` 中登记元数据（id / 名称 / 图标 / 主色 / group: core|tool）；需要默认出现在主菜单的再更新 `DEFAULT_FAVORITES`（以及 `store.rs` 的 `default_favorite_plugins` 与 `KNOWN_PLUGIN_IDS` 白名单）
 5. 在 `App.vue` 的侧栏与视图路由中挂载（`rail` 自动遍历 `PLUGINS`，只需补一个 `v-else-if`）；
 6. 如需托盘入口，在 `lib.rs::build_tray` 中加一个菜单项并 `navigate(app, "<id>")`；
 7. 如希望首页统一搜索直达该工具，在 `HomeView.vue` 的 `rows` 计算属性中增加对应动作行（参考计算器与时间戳）。
@@ -173,7 +189,7 @@
 ## 8. 质量保障
 
 - `npm run typecheck`：`vue-tsc --noEmit`，`strict` + `noUnusedLocals` + `noUnusedParameters`
-- `cargo test`（`src-tauri`）：11 个用例 —— `store.rs` 6 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析）
-- 真机验收覆盖：剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图
+- `cargo test`（`src-tauri`）：12 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析）
+- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图
 - 前端无任何第三方 UI / 图标 / 状态库依赖（运行时仅 `vue` + `@tauri-apps/api`）
 - Rust 侧 release 构建开启 `lto`、`codegen-units=1`、`opt-level="s"`、`strip`，减小产物体积

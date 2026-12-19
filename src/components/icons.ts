@@ -29,7 +29,10 @@ export type IconName =
   | "key"
   | "zoom-in"
   | "zoom-out"
-  | "fit";
+  | "fit"
+  | "heart"
+  | "heart-filled"
+  | "market";
 
 export const ICON_PATHS: Record<IconName, string> = {
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/>',
@@ -71,4 +74,10 @@ export const ICON_PATHS: Record<IconName, string> = {
     '<circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L20.5 20.5M8.5 11h5M11 8.5v5"/>',
   "zoom-out": '<circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L20.5 20.5M8.5 11h5"/>',
   fit: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
+  heart:
+    '<path d="M12 20.3s-7.2-4.3-9.1-8.4C1.5 8.7 3.5 5.2 7 5.2c2 0 3.7 1.1 5 2.9 1.3-1.8 3-2.9 5-2.9 3.5 0 5.5 3.5 4.1 6.7-1.9 4.1-9.1 8.4-9.1 8.4z"/>',
+  "heart-filled":
+    '<path fill="currentColor" d="M12 20.3s-7.2-4.3-9.1-8.4C1.5 8.7 3.5 5.2 7 5.2c2 0 3.7 1.1 5 2.9 1.3-1.8 3-2.9 5-2.9 3.5 0 5.5 3.5 4.1 6.7-1.9 4.1-9.1 8.4-9.1 8.4z"/>',
+  market:
+    '<path d="M4 9.5l1.6-5h12.8L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.6 12.6v6.9h12.8v-6.9"/><path d="M9.6 19.5v-4.3h4.8v4.3"/>',
 };

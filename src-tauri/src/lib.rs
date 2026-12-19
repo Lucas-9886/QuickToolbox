@@ -6,9 +6,20 @@ pub mod store;
 pub mod translate;
 
 use store::{trim_clip_items, Settings, Store};
-use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
+};
+use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// 主窗口 label（首次呼出时按需创建，启动时不加载 WebView2）
+const MAIN_LABEL: &str = "main";
+/// 低内存模式：主面板隐藏后延迟多久释放界面（毫秒）
+const RELEASE_AFTER_HIDE_MS: u64 = 3200;
 
 pub struct AppState {
     pub store: Mutex<Store>,
@@ -16,54 +27,315 @@ pub struct AppState {
     pub last_text_hash: Mutex<Option<u64>>,
     /// 最近一次已处理（或由本应用写入）的剪贴板图片哈希，用于去重
     pub last_image_hash: Mutex<Option<u64>>,
-    /// 当前已注册的全局快捷键
+    /// 当前已注册的全局快捷键（双击修饰键模式下为 None）
     pub hotkey: Mutex<Option<Shortcut>>,
+    /// 当前实际生效的呼出方式（可能是冲突回退后的快捷键）
+    pub active_hotkey: Mutex<String>,
+    /// 主窗口是否正在创建中（防止并发重复创建）
+    pub main_creating: Mutex<bool>,
 }
 
 // ---------------------------------------------------------------------------
-// 窗口辅助
+// 双击修饰键触发（轮询 GetAsyncKeyState，不占用系统热键、不安装键盘钩子）
 // ---------------------------------------------------------------------------
 
-fn show_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+const DOUBLE_NONE: u8 = 0;
+const DOUBLE_CTRL: u8 = 1;
+const DOUBLE_ALT: u8 = 2;
+const DOUBLE_SHIFT: u8 = 3;
+
+static DOUBLE_MODE: AtomicU8 = AtomicU8::new(DOUBLE_NONE);
+static TRIGGER_TX: OnceLock<std::sync::mpsc::SyncSender<()>> = OnceLock::new();
+/// 最近一次显示主窗口的时间戳：刚显示后的 600ms 内忽略失焦隐藏，
+/// 避免「呼出瞬间前台焦点尚未转移」导致窗口被立刻藏起来
+static LAST_SHOW_MS: AtomicU64 = AtomicU64::new(0);
+
+fn double_mode_of(hotkey: &str) -> Option<u8> {
+    match hotkey {
+        "DoubleCtrl" => Some(DOUBLE_CTRL),
+        "DoubleAlt" => Some(DOUBLE_ALT),
+        "DoubleShift" => Some(DOUBLE_SHIFT),
+        _ => None,
     }
 }
 
-fn toggle_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let visible = w.is_visible().unwrap_or(false);
-        if visible {
-            let _ = w.hide();
-        } else {
-            let _ = w.show();
-            let _ = w.unminimize();
-            let _ = w.set_focus();
+#[cfg(windows)]
+mod double_tap {
+    use super::*;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+
+    const VK_LSHIFT: i32 = 0xA0;
+    const VK_RSHIFT: i32 = 0xA1;
+    const VK_LCONTROL: i32 = 0xA2;
+    const VK_RCONTROL: i32 = 0xA3;
+    const VK_LMENU: i32 = 0xA4;
+    const VK_RMENU: i32 = 0xA5;
+
+    fn is_down(vk: i32) -> bool {
+        unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 }
+    }
+
+    fn is_mod_down(mode: u8) -> bool {
+        match mode {
+            DOUBLE_CTRL => is_down(VK_LCONTROL) || is_down(VK_RCONTROL),
+            DOUBLE_ALT => is_down(VK_LMENU) || is_down(VK_RMENU),
+            DOUBLE_SHIFT => is_down(VK_LSHIFT) || is_down(VK_RSHIFT),
+            _ => false,
+        }
+    }
+
+    /// 是否有「除当前修饰键以外」的按键正被按住（例如 Ctrl+C 里的 C）
+    fn any_other_key_down() -> bool {
+        for vk in 8..=254 {
+            // 跳过鼠标按键、Win 键与全部修饰键
+            if matches!(
+                vk,
+                0x01
+                    | 0x02
+                    | 0x04
+                    | 0x05
+                    | 0x06
+                    | 0x10
+                    | 0x11
+                    | 0x12
+                    | 0x5B
+                    | 0x5C
+                    | 0x5D
+                    | 0xA0
+                    | 0xA1
+                    | 0xA2
+                    | 0xA3
+                    | 0xA4
+                    | 0xA5
+            ) {
+                continue;
+            }
+            if is_down(vk) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn start(app: AppHandle) {
+        // 独立工作线程：收到触发信号后再执行窗口切换
+        let (tx, rx) = std::sync::mpsc::sync_channel::<()>(8);
+        let _ = TRIGGER_TX.set(tx);
+        std::thread::spawn(move || {
+            while rx.recv().is_ok() {
+                toggle_main(&app);
+            }
+        });
+        // 轮询线程：约 25ms 采样一次修饰键状态（比低级键盘钩子更稳：不会被系统静默卸载）
+        std::thread::spawn(move || {
+            let mut mod_down = false;
+            let mut last_press_ms: u64 = 0;
+            loop {
+                std::thread::sleep(Duration::from_millis(25));
+                let mode = DOUBLE_MODE.load(Ordering::Relaxed);
+                if mode == DOUBLE_NONE {
+                    mod_down = false;
+                    last_press_ms = 0;
+                    continue;
+                }
+                let mod_now = is_mod_down(mode);
+                let now = store::now_ms().max(0) as u64;
+                // 空闲时不扫描整张键盘表，只在「刚按过一次修饰键」的 460ms 窗口内检查
+                if last_press_ms != 0 && !mod_down && now.saturating_sub(last_press_ms) > 460 {
+                    last_press_ms = 0;
+                }
+                // 只要期间按过其它键（或正按着其它键），就取消双击计数
+                if (last_press_ms != 0 || mod_now) && any_other_key_down() {
+                    last_press_ms = 0;
+                }
+                if mod_now && !mod_down {
+                    if last_press_ms != 0 && now.saturating_sub(last_press_ms) <= 460 {
+                        last_press_ms = 0;
+                        if let Some(tx) = TRIGGER_TX.get() {
+                            let _ = tx.try_send(());
+                        }
+                    } else {
+                        last_press_ms = now;
+                    }
+                }
+                mod_down = mod_now;
+            }
+        });
+    }
+}
+
+#[cfg(not(windows))]
+mod double_tap {
+    pub fn start(_app: tauri::AppHandle) {}
+}
+
+// ---------------------------------------------------------------------------
+// 窗口辅助（主窗口按需创建 + 低内存模式释放）
+// ---------------------------------------------------------------------------
+
+/// 创建主窗口（隐藏状态）。调用方必须位于非主线程，避免 build() 等待事件循环造成死锁。
+fn create_main_window(app: &AppHandle) -> Option<WebviewWindow> {
+    let res = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::App("index.html".into()))
+        .title("QuickToolbox")
+        .inner_size(920.0, 620.0)
+        .min_inner_size(760.0, 520.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .visible(false)
+        .center()
+        .build();
+    match res {
+        Ok(w) => Some(w),
+        Err(e) => {
+            eprintln!("[QuickToolbox] 创建主窗口失败: {e}");
+            None
         }
     }
 }
 
-fn navigate(app: &AppHandle, target: &str) {
-    show_main(app);
-    let _ = app.emit("navigate", target);
+fn mark_shown() {
+    LAST_SHOW_MS.store(store::now_ms().max(0) as u64, Ordering::Relaxed);
 }
 
-/// 注册全局快捷键：新键注册成功后才注销旧键，失败时保持旧键可用
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(MAIN_LABEL) {
+        mark_shown();
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
+    }
+    // 首次呼出：在后台线程创建窗口（启动时不创建 WebView，几乎不占内存）
+    let Some(st) = app.try_state::<AppState>() else { return };
+    {
+        let mut creating = st.main_creating.lock().unwrap();
+        if *creating {
+            return;
+        }
+        *creating = true;
+    }
+    let h = app.clone();
+    std::thread::spawn(move || {
+        let _ = create_main_window(&h);
+        if let Some(w) = h.get_webview_window(MAIN_LABEL) {
+            mark_shown();
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+        if let Some(st) = h.try_state::<AppState>() {
+            *st.main_creating.lock().unwrap() = false;
+        }
+    });
+}
+
+/// 低内存模式：主面板隐藏约 3 秒后销毁窗口（释放 WebView2 进程内存），下次呼出重新创建
+fn schedule_release_main(app: &AppHandle) {
+    let should = app
+        .try_state::<AppState>()
+        .map(|st| {
+            st.store
+                .lock()
+                .map(|s| s.data.settings.release_on_hide)
+                .unwrap_or(false)
+        })
+        .unwrap_or(false);
+    if !should {
+        return;
+    }
+    let h = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(RELEASE_AFTER_HIDE_MS));
+        if let Some(st) = h.try_state::<AppState>() {
+            let still_on = st
+                .store
+                .lock()
+                .map(|s| s.data.settings.release_on_hide)
+                .unwrap_or(false);
+            if !still_on {
+                return;
+            }
+        }
+        if let Some(w) = h.get_webview_window(MAIN_LABEL) {
+            if !w.is_visible().unwrap_or(true) {
+                let _ = w.close();
+            }
+        }
+    });
+}
+
+fn toggle_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(MAIN_LABEL) {
+        let visible = w.is_visible().unwrap_or(false);
+        if visible {
+            let _ = w.hide();
+            schedule_release_main(app);
+        } else {
+            mark_shown();
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+    } else {
+        show_main(app);
+    }
+}
+
+fn navigate(app: &AppHandle, target: &str) {
+    if let Some(w) = app.get_webview_window(MAIN_LABEL) {
+        mark_shown();
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        let _ = app.emit("navigate", target);
+        return;
+    }
+    // 主窗口尚未创建（低内存模式释放后或首次启动）：创建后再派发跳转事件
+    show_main(app);
+    let h = app.clone();
+    let t = target.to_string();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(900));
+        let _ = h.emit("navigate", t);
+    });
+}
+
+/// 注册呼出方式：普通组合键（系统全局热键）或双击修饰键（键盘钩子，无注册冲突）。
+/// 新快捷键注册成功后才注销旧键；失败时保持旧方式继续可用。
 fn register_hotkey(app: &AppHandle, state: &AppState, hotkey: &str) -> Result<(), String> {
-    let new_sc: Shortcut = hotkey.parse().map_err(|e| format!("无效的快捷键「{hotkey}」: {e}"))?;
+    if let Some(mode) = double_mode_of(hotkey) {
+        let mut cur = state.hotkey.lock().unwrap();
+        if let Some(old) = cur.take() {
+            let _ = app.global_shortcut().unregister(old);
+        }
+        DOUBLE_MODE.store(mode, Ordering::SeqCst);
+        *state.active_hotkey.lock().unwrap() = hotkey.to_string();
+        return Ok(());
+    }
+
+    let new_sc: Shortcut = hotkey
+        .parse()
+        .map_err(|e| format!("无效的快捷键「{hotkey}」：{e}"))?;
     let mut cur = state.hotkey.lock().unwrap();
-    if *cur == Some(new_sc) {
+    if *cur == Some(new_sc) && DOUBLE_MODE.load(Ordering::SeqCst) == DOUBLE_NONE {
+        *state.active_hotkey.lock().unwrap() = hotkey.to_string();
         return Ok(());
     }
     app.global_shortcut()
         .register(new_sc)
-        .map_err(|e| format!("注册快捷键失败（可能被其他程序占用）: {e}"))?;
+        .map_err(|e| format!("快捷键「{hotkey}」被其它程序占用或系统保留，未生效（{e}）"))?;
     if let Some(old) = *cur {
-        let _ = app.global_shortcut().unregister(old);
+        if old != new_sc {
+            let _ = app.global_shortcut().unregister(old);
+        }
     }
     *cur = Some(new_sc);
+    DOUBLE_MODE.store(DOUBLE_NONE, Ordering::SeqCst);
+    *state.active_hotkey.lock().unwrap() = hotkey.to_string();
     Ok(())
 }
 
@@ -79,9 +351,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let clip_item = MenuItem::with_id(app, "nav-clipboard", "剪贴板", true, None::<&str>)?;
     let notes_item = MenuItem::with_id(app, "nav-notes", "备忘录", true, None::<&str>)?;
     let trans_item = MenuItem::with_id(app, "nav-translator", "翻译", true, None::<&str>)?;
+    let market_item = MenuItem::with_id(app, "nav-market", "插件市场", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", "退出 QuickToolbox", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_item, &clip_item, &notes_item, &trans_item, &sep, &quit_item])?;
+    let menu = Menu::with_items(
+        app,
+        &[&show_item, &clip_item, &notes_item, &trans_item, &market_item, &sep, &quit_item],
+    )?;
 
     let mut builder = TrayIconBuilder::with_id("qt-tray")
         .menu(&menu)
@@ -96,6 +372,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "nav-clipboard" => navigate(app, "clipboard"),
             "nav-notes" => navigate(app, "notes"),
             "nav-translator" => navigate(app, "translator"),
+            "nav-market" => navigate(app, "market"),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -120,14 +397,18 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
     let label = window.label();
     match event {
-        WindowEvent::Focused(false) if label == "main" => {
+        WindowEvent::Focused(false) if label == MAIN_LABEL => {
             // 开发模式（devtools 抢焦点）下不自动隐藏
             #[cfg(not(debug_assertions))]
             {
                 if let Some(st) = window.app_handle().try_state::<AppState>() {
                     let hide = st.store.lock().map(|s| s.data.settings.hide_on_blur).unwrap_or(true);
-                    if hide {
+                    let shown_at = LAST_SHOW_MS.load(Ordering::Relaxed);
+                    let now = store::now_ms().max(0) as u64;
+                    let just_shown = shown_at != 0 && now.saturating_sub(shown_at) < 600;
+                    if hide && !just_shown {
                         let _ = window.hide();
+                        schedule_release_main(window.app_handle());
                     }
                 }
             }
@@ -184,11 +465,12 @@ fn get_settings(state: State<AppState>) -> Settings {
     state.store.lock().unwrap().data.settings.clone()
 }
 
+/// 保存设置：联动开机自启（系统注册表）与快捷键热切换；任一步失败都会保持旧状态并回报错误
 #[tauri::command]
 fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Settings) -> Result<Settings, String> {
     settings.hotkey = settings.hotkey.trim().to_string();
     if settings.hotkey.is_empty() {
-        settings.hotkey = "Alt+Q".to_string();
+        settings.hotkey = "DoubleCtrl".to_string();
     }
     settings.clipboard_max_items = settings.clipboard_max_items.clamp(20, 5000);
     settings.llm_base_url = settings.llm_base_url.trim().to_string();
@@ -199,9 +481,44 @@ fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Setting
     settings.deepl_api_key = settings.deepl_api_key.trim().to_string();
     settings.llm_api_key = settings.llm_api_key.trim().to_string();
 
-    let old_hotkey = state.store.lock().unwrap().data.settings.hotkey.clone();
-    if settings.hotkey != old_hotkey {
-        register_hotkey(&app, &state, &settings.hotkey)?;
+    // 主菜单收藏：只保留已知插件 id，去重并保持顺序
+    const KNOWN_PLUGINS: &[&str] = &[
+        "clipboard", "notes", "translator", "calculator", "timestamp", "codec", "json", "password",
+    ];
+    let mut favs: Vec<String> = Vec::new();
+    for id in &settings.favorite_plugins {
+        if KNOWN_PLUGINS.contains(&id.as_str()) && !favs.contains(id) {
+            favs.push(id.clone());
+        }
+    }
+    settings.favorite_plugins = favs;
+
+    let old = state.store.lock().unwrap().data.settings.clone();
+
+    // 1) 开机自启：与操作系统真实状态同步
+    if settings.auto_start != old.auto_start {
+        let r = if settings.auto_start {
+            app.autolaunch().enable()
+        } else {
+            app.autolaunch().disable()
+        };
+        if let Err(e) = r {
+            return Err(format!("设置开机自启失败：{e}"));
+        }
+    }
+
+    // 2) 切换呼出方式（失败则回滚开机自启状态，保持前后一致）
+    if settings.hotkey != old.hotkey {
+        if let Err(e) = register_hotkey(&app, &state, &settings.hotkey) {
+            if settings.auto_start != old.auto_start {
+                let _ = if old.auto_start {
+                    app.autolaunch().enable()
+                } else {
+                    app.autolaunch().disable()
+                };
+            }
+            return Err(e);
+        }
     }
 
     let mut store = state.store.lock().unwrap();
@@ -217,6 +534,16 @@ fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Setting
 }
 
 #[tauri::command]
+fn get_active_hotkey(state: State<AppState>) -> String {
+    state.active_hotkey.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn get_autostart_status(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn get_data_dir(state: State<AppState>) -> String {
     state.store.lock().unwrap().dir.to_string_lossy().to_string()
 }
@@ -224,8 +551,9 @@ fn get_data_dir(state: State<AppState>) -> String {
 // async：避免窗口操作在主线程同步等待事件循环造成死锁
 #[tauri::command]
 async fn hide_main(app: AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = app.get_webview_window(MAIN_LABEL) {
         let _ = w.hide();
+        schedule_release_main(&app);
     }
 }
 
@@ -239,10 +567,14 @@ async fn show_main_cmd(app: AppHandle) {
 // ---------------------------------------------------------------------------
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
         }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -262,6 +594,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             update_settings,
+            get_active_hotkey,
+            get_autostart_status,
             get_data_dir,
             hide_main,
             show_main_cmd,
@@ -294,39 +628,41 @@ pub fn run() {
                 last_text_hash: Mutex::new(None),
                 last_image_hash: Mutex::new(None),
                 hotkey: Mutex::new(None),
+                active_hotkey: Mutex::new(String::new()),
+                main_creating: Mutex::new(false),
             });
 
-            // 全局快捷键（保存的快捷键不可用时退回 Alt+Space）
-            let handle = app.handle();
+            // 呼出方式：先按用户设置注册；被占用时按顺序回退（最后兜底为「双击 Ctrl」，不会失败）
+            let handle = app.handle().clone();
             let state = app.state::<AppState>();
-            if let Err(e) = register_hotkey(handle, &state, &hotkey) {
-                eprintln!("[QuickToolbox] 注册快捷键 {hotkey} 失败: {e}，尝试备用快捷键");
+            if let Err(e) = register_hotkey(&handle, &state, &hotkey) {
+                eprintln!("[QuickToolbox] 注册呼出方式 {hotkey} 失败: {e}，尝试备用方式");
                 let mut registered = false;
-                for alt in ["Alt+Q", "Ctrl+Alt+Space", "Alt+Space", "Ctrl+Shift+Space"] {
+                for alt in ["Ctrl+Alt+Q", "Alt+Q", "Ctrl+Alt+Space", "Ctrl+Shift+Space", "DoubleCtrl"] {
                     if alt == hotkey {
                         continue;
                     }
-                    if register_hotkey(handle, &state, alt).is_ok() {
+                    if register_hotkey(&handle, &state, alt).is_ok() {
                         registered = true;
                         break;
                     }
                 }
                 if !registered {
-                    eprintln!("[QuickToolbox] 所有备用快捷键均被占用，可通过托盘图标左键打开面板");
+                    eprintln!("[QuickToolbox] 所有备用方式均失败，可通过托盘图标左键打开面板");
                 }
             }
 
             // 系统托盘
-            build_tray(handle)?;
+            build_tray(&handle)?;
 
             // 启动时忽略剪贴板里的旧内容
-            clipboard::prime_hashes(handle);
+            clipboard::prime_hashes(&handle);
 
-            // 恢复上次未关闭的置顶便签窗（延迟到事件循环启动后，在独立线程里创建，避免阻塞主线程）
+            // 恢复上次未关闭的置顶便签窗
             {
                 let h = handle.clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    std::thread::sleep(Duration::from_millis(500));
                     clipboard::restore_pins(&h);
                 });
             }
@@ -334,9 +670,21 @@ pub fn run() {
             // 启动剪贴板监听线程
             clipboard::start_monitor(handle.clone());
 
+            // 启动双击修饰键检测线程（轮询 GetAsyncKeyState）
+            double_tap::start(handle.clone());
+
             Ok(())
         })
         .on_window_event(handle_window_event)
-        .run(tauri::generate_context!())
-        .expect("error while running QuickToolbox");
+        .build(tauri::generate_context!())
+        .expect("error while building QuickToolbox");
+
+    app.run(|_app_handle, event| {
+        // 低内存模式会销毁主窗口：主窗口关闭不应结束进程，只有托盘「退出」(code = Some) 才放行
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() {
+                api.prevent_exit();
+            }
+        }
+    });
 }

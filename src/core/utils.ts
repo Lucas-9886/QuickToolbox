@@ -49,6 +49,22 @@ export function langName(code: string): string {
   return code;
 }
 
+/** 呼出方式 → 显示的按键片段（支持双击修饰键） */
+export function hotkeyKeys(hotkey: string): string[] {
+  if (hotkey === "DoubleCtrl") return ["双击", "Ctrl"];
+  if (hotkey === "DoubleAlt") return ["双击", "Alt"];
+  if (hotkey === "DoubleShift") return ["双击", "Shift"];
+  if (!hotkey) return ["Alt", "Q"];
+  return hotkey
+    .split("+")
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
+export function hotkeyLabel(hotkey: string): string {
+  return hotkeyKeys(hotkey).join(" ");
+}
+
 /** 翻译引擎 id → 界面显示名 */
 export function providerName(id: string): string {
   const map: Record<string, string> = {

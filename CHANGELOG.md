@@ -2,6 +2,42 @@
 
 本文件记录 QuickToolbox 每个版本的变更。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)：`主版本.次版本.修订号`。
 
+## [0.3.0] - 2026-12-19
+
+「轻量 + 不打架」版本：插件市场与主菜单收藏、双击 Ctrl 呼出与快捷键录制、开机自启、低内存模式。
+
+### 新增
+
+- **插件市场与主菜单定制**
+  - 新增 `plugins/registry.ts` 分组元数据（核心插件 / 离线小工具）与默认收藏 `["clipboard","notes","translator"]`
+  - 新增 `src/views/MarketView.vue`：点 **爱心** 切换插件是否加入主菜单（首页卡片与左侧栏即时同步），支持「恢复默认」与「打开 →」；未收藏的插件仍在市场中随时可加回
+  - `Settings` 新增 `favoritePlugins`（持久化，白名单去重）；托盘菜单新增「插件市场」
+- **呼出方式：双击修饰键 + 快捷键录制**
+  - 默认呼出方式改为 **双击 Ctrl**：基于 `GetAsyncKeyState` 25ms 轮询（不安装低级键盘钩子、不向系统注册全局热键），不占用任何组合键，不会与 uTools 等应用抢注；支持 `DoubleCtrl / DoubleAlt / DoubleShift` 预设
+  - 设置页新增快捷键录制器：按下修饰键 + 主键即可录制（字母 / 数字 / F1–F12 / 空格），并显示「当前实际生效」的呼出方式；保存后立即生效
+  - 组合键注册失败（被占用 / 非法）返回可读中文错误并保持旧方式继续可用；启动回退链：`Ctrl+Alt+Q → Alt+Q → Ctrl+Alt+Space → Ctrl+Shift+Space → DoubleCtrl`
+- **开机自启**
+  - 接入 `tauri-plugin-autostart`（v2.7.0）；设置 → 启动与性能 勾选「开机自动启动」；`update_settings` 同步写入 / 删除 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `QuickToolbox` 值，失败会回滚并报错；新增 `get_autostart_status` 读取系统真实状态
+- **低内存模式**
+  - 主窗口改为**按需创建**：`tauri.conf.json` 的 `windows` 置空，首次呼出时在后台线程创建 920×620 主窗；启动常驻单进程、无 WebView2 进程
+  - 新增 `releaseOnHide`（默认开启）：主面板隐藏约 3.2 秒后仍不可见则销毁窗口释放 WebView 内存，下次呼出自动重建；`RunEvent::ExitRequested` 时拦截「销窗即退出」，保证托盘常驻
+  - 显示后 600ms 内忽略失焦隐藏，修复首次呼出瞬间被 `Focused(false)` 立刻藏起的问题；设置页新增「启动与性能」区块
+
+### 验证
+
+- `vue-tsc --noEmit` 0 错误；`cargo test --lib` 12/12 通过（新增默认收藏插件用例）
+- 常驻（主窗口未创建）单进程：WS ≈ 14.9 MB / Private ≈ 3.4 MB，无 WebView2 进程
+- 面板隐藏释放后：窗口已销毁、WebView2 进程退出，单进程 WS ≈ 27.8 MB / Private ≈ 7.4 MB；面板打开期间 5 个 WebView2 相关进程总 WS ≈ 350 MB（系统 WebView2 固有开销，隐藏即释放）
+- 真机验收：双击 Ctrl 呼出 → 再双击隐藏 → 释放内存 → 再次双击重建呼出；连按 Ctrl+A 不误触；组合键录制 `Ctrl+Alt+K` 生效并可切换回预设；开机自启注册表项勾选创建 / 取消删除；插件市场爱心收藏与恢复默认
+- 发布产物：`quick-toolbox.exe` + `QuickToolbox_0.3.0_x64-setup.exe`
+
+### 已知限制
+
+- 双击修饰键为 25ms 轮询采样：极短于 25ms 的轻点可能漏检（正常人手按键 60–150ms，无感知）
+- 插件市场为本地内置市场，暂不支持联网下载第三方插件；爱心收藏即「启用到主菜单」
+- 开机自启记录的是当前 exe 路径；移动便携版位置后需在设置里重新保存一次开机自启
+- 打开面板时 WebView2 内存仍由系统运行时决定（约数百 MB），低内存依赖隐藏后的及时释放
+
 ## [0.2.0] - 2026-12-19
 
 「更顺手」版本：图片可放大看、翻译有了国内免费源、工具箱多了 5 个离线小工具。

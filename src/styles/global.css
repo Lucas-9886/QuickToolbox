@@ -159,6 +159,13 @@ h1 {
 .rail-nav::-webkit-scrollbar {
   display: none;
 }
+.rail-divider {
+  flex: none;
+  width: 24px;
+  height: 1px;
+  background: var(--border-strong);
+  margin: 3px auto;
+}
 
 .rail-bottom {
   display: flex;
@@ -592,6 +599,8 @@ select {
   overflow-y: auto;
   width: 100%;
   padding: 0 2px 2px;
+  display: flex;
+  flex-direction: column;
 }
 
 .cards {
@@ -2114,4 +2123,263 @@ select {
   font-size: 11.5px;
   line-height: 1.55;
   margin-top: auto;
+}
+
+/* ---------------------------- 插件市场 / 主菜单 --------------------------- */
+
+.home-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 30px 20px;
+}
+.home-empty-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 122, 162, 0.12);
+  color: #ff8fb1;
+  border: 1px solid rgba(255, 122, 162, 0.25);
+}
+.home-empty-title {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text-dim);
+}
+.home-empty-sub {
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 360px;
+  line-height: 1.6;
+  margin-bottom: 4px;
+}
+
+.market-view {
+  padding: 0 16px 10px;
+  gap: 10px;
+}
+.market-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+.market-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.market-title-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #5c7cff, #9a6dff);
+  color: #fff;
+}
+.market-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  max-width: 560px;
+}
+.market-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding-top: 2px;
+}
+.market-count {
+  font-size: 12px;
+  color: var(--text-dim);
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.market-count b {
+  color: var(--accent);
+}
+.market-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 2px 2px 4px;
+}
+.market-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+}
+.market-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.market-group-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-dim);
+  letter-spacing: 0.3px;
+}
+.market-group-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.market-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.market-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 12px 10px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.market-card:hover {
+  background: var(--panel-hover);
+  border-color: rgba(108, 140, 255, 0.35);
+}
+.market-card.on {
+  border-color: rgba(255, 122, 162, 0.32);
+  background: linear-gradient(180deg, rgba(255, 122, 162, 0.07), rgba(255, 255, 255, 0.03));
+}
+.mc-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.mc-name-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.mc-name {
+  font-size: 14px;
+  font-weight: 650;
+}
+.mc-tag {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+.mc-heart {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  transition: transform 0.12s ease, background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.mc-heart:hover:not(:disabled) {
+  color: #ff7aa2;
+  border-color: rgba(255, 122, 162, 0.5);
+  background: rgba(255, 122, 162, 0.12);
+  transform: scale(1.06);
+}
+.mc-heart.on {
+  color: #ff6b95;
+  background: rgba(255, 107, 149, 0.16);
+  border-color: rgba(255, 107, 149, 0.5);
+}
+.mc-heart:active {
+  transform: scale(0.94);
+}
+.mc-desc {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  flex: 1;
+}
+.mc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+.mc-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.mc-state.on {
+  color: #ff8fb1;
+}
+
+/* ---------------------------- 快捷键录制控件 ---------------------------- */
+
+.hotkey-control {
+  flex: 1;
+  max-width: 330px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hotkey-display {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+.hotkey-display.recording {
+  border-color: rgba(108, 140, 255, 0.75);
+  box-shadow: 0 0 0 3px rgba(108, 140, 255, 0.15);
+}
+.hotkey-rec-msg {
+  font-size: 12px;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hotkey-active {
+  color: var(--text);
+  font-weight: 600;
+}
+.chip.active {
+  background: rgba(108, 140, 255, 0.22);
+  border-color: rgba(108, 140, 255, 0.55);
+  color: #fff;
 }

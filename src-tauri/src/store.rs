@@ -21,11 +21,16 @@ pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
+/// 默认展示在主菜单的插件（核心三件套）；其余插件可在「插件市场」点亮爱心后加入
+pub fn default_favorite_plugins() -> Vec<String> {
+    vec!["clipboard".to_string(), "notes".to_string(), "translator".to_string()]
+}
+
 /// 用户设置
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
-    /// 全局呼出快捷键，例如 "Alt+Space"
+    /// 全局呼出快捷键：组合键（如 "Ctrl+Alt+Q"）或双击修饰键（"DoubleCtrl" / "DoubleAlt" / "DoubleShift"）
     pub hotkey: String,
     /// 剪贴板历史最多保留的未收藏条数
     pub clipboard_max_items: usize,
@@ -43,12 +48,18 @@ pub struct Settings {
     pub llm_model: String,
     /// 主面板失焦时自动隐藏
     pub hide_on_blur: bool,
+    /// 登录系统后自动启动（隐藏到托盘）
+    pub auto_start: bool,
+    /// 低内存模式：主面板隐藏约 3 秒后释放界面（销毁 WebView，下次呼出重新加载）
+    pub release_on_hide: bool,
+    /// 主菜单（左侧栏 + 首页卡片）显示的插件 id 列表
+    pub favorite_plugins: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            hotkey: "Alt+Q".to_string(),
+            hotkey: "DoubleCtrl".to_string(),
             clipboard_max_items: 500,
             translate_provider: "auto".to_string(),
             caiyun_token: String::new(),
@@ -60,6 +71,9 @@ impl Default for Settings {
             llm_api_key: String::new(),
             llm_model: "gpt-4o-mini".to_string(),
             hide_on_blur: true,
+            auto_start: false,
+            release_on_hide: true,
+            favorite_plugins: default_favorite_plugins(),
         }
     }
 }
@@ -332,10 +346,18 @@ mod tests {
     }
 
     #[test]
+    fn settings_default_favorites_are_core_plugins() {
+        let s = Settings::default();
+        assert_eq!(s.favorite_plugins, vec!["clipboard", "notes", "translator"]);
+        assert!(!s.auto_start);
+        assert!(s.release_on_hide);
+    }
+
+    #[test]
     fn store_roundtrip_and_settings_defaults() {
         let dir = std::env::temp_dir().join(format!("qt-store-test-{}", new_id()));
         let mut store = Store::load(dir.clone());
-        assert_eq!(store.data.settings.hotkey, "Alt+Q");
+        assert_eq!(store.data.settings.hotkey, "DoubleCtrl");
         store.data.notes.push(Note {
             id: "n1".into(),
             title: "标题".into(),

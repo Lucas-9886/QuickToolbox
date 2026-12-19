@@ -42,7 +42,7 @@ npm run tauri:dev        # 完整开发模式（热更新；会编译 Rust 调�
 
 cd src-tauri
 cargo check              # 快速编译检查（必须 0 警告）
-cargo test --lib         # 单元测试（当前 11 个）
+cargo test --lib         # 单元测试（当前 12 个）
 ```
 
 完整检查：`.\scripts\check.ps1`（退出码 0 才算通过）。
@@ -88,23 +88,29 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 
 > 测试完记得清理：退出程序 → 删除 `%APPDATA%\com.quicktoolbox.desktop`（会清空测试数据）→ 重新启动一次生成干净数据。
 
-- [ ] 启动后进程常驻托盘，无主窗口（启动隐藏）
+- [ ] 启动后进程常驻托盘，**主窗口尚未创建**（`tauri.conf.json` 的 `windows` 为空，首次呼出时才创建）；无 WebView2 进程，单进程 WS ≈ 15 MB / Private ≈ 3.4 MB
 - [ ] 复制一段新文字，约 1.5 秒内写入 `data.json`（注意：与当前剪贴板相同的内容会被去重跳过；冷启动后等 ≥ 5 秒再测，避免把启动瞬间剪贴板当基线）
-- [ ] `Alt+Q` 呼出主面板；首页统计刷新正常
+- [ ] 连按两下 `Ctrl`（间隔 160ms 左右）呼出主面板；焦点在面板内时再双击 `Ctrl` 可隐藏；隐藏约 3.2s 后窗口被销毁、WebView2 进程退出，再双击可重新创建呼出（释放后单进程 WS ≈ 28 MB / Private ≈ 7 MB）
+- [ ] 连按 `Ctrl+A` 两次不会误触呼出（中间按了其它键应取消双击计数）
+- [ ] 设置：快捷键录制器可录制 `Ctrl+Alt+K` 等组合键并生效（显示「当前生效」）；预设 chips 可切回「双击 Ctrl / 双击 Alt / 双击 Shift」；组合键被占用时报可读错误且旧方式继续可用
+- [ ] 设置：勾选「开机自动启动」保存 → 注册表 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 出现 `QuickToolbox` 值（指向当前 exe）；取消勾选保存 → 值被删除；`data.json` 的 `autoStart` 同步变化
+- [ ] 设置：切换翻译引擎时显示对应配置（彩云 Token / 百度 AppID+密钥 / DeepL / 大模型预设）；条数上限、失焦隐藏、隐藏后释放界面保存后立即生效
 - [ ] 首页输入关键词：出现匹配条目 + 三个动作行；`Enter` 触发翻译并写入翻译历史；`Esc` 清空 / 收起
+- [ ] 插件市场：左侧栏心形图标或托盘「插件市场」进入；点「计算器」爱心 → 首页卡片与左侧栏出现计算器（4 个收藏）；再点灭 → 回到 3 个；「恢复默认」回到 clip/notes/translator；未收藏的小工具仍在市场中可随时加回
 - [ ] 剪贴板视图：搜索、类型筛选、收藏、复制、删除、清空
 - [ ] 剪贴板图片：复制一张图片 → 出现在「图片」分类；点缩略图打开灯箱 → 滚轮缩放 / 拖动 / 双击 100%·200% → 灯箱内复制与置顶 → `Esc` 只关闭灯箱
 - [ ] 悬停条目点「置顶」：生成居中便签窗（`pin-<id>`），拖动 / 缩放正常，总在最前按钮可切换且重开程序后恢复，复制按钮写回剪贴板，关闭后 `data.json` 中对应 pin 被移除
 - [ ] 备忘录：新建 → 输入标题与正文 → 底部出现「已保存 HH:mm:ss」，重启后内容仍在
 - [ ] 翻译：中→英、英→中自动方向正确，默认 `via 彩云小译`（无代理下也应成功），译文可复制；断网时给出可读错误信息
-- [ ] 设置：修改快捷键 / 隐藏选项 / 条数 / 翻译引擎，保存后立即生效且持久化；引擎切到「百度翻译」时显示 AppID / 密钥；切到「大模型」时显示国内预设按钮
 - [ ] 小工具：首页搜索 `sqrt(2)*3` 出现 `= 4.24264068712` 结果行且 Enter 复制；时间戳 / 编解码 / JSON / 密码生成 页面功能正常（JSON 错误能定位到行、列；密码长度与字符集选项即时生效）
-- [ ] 失焦自动隐藏生效（窗口失焦后约 150ms 隐藏）
+- [ ] 失焦自动隐藏生效（窗口失焦后约 150ms 隐藏；刚呼出后的 600ms 宽限内不会误藏）
 
 ## 7. 本机复测 / 自动化注意点
 
 - 用 PowerShell 模拟鼠标、截屏前必须先调用 `SetProcessDPIAware()`；本机 3840×2160 @ 200% 缩放，不声明会坐标偏差 2 倍
-- 主窗口逻辑尺寸 920×620（物理 1848×1252），屏幕居中；便签窗默认逻辑 360×260
+- 主窗口逻辑尺寸 920×620（物理 1848×1252），屏幕居中；首次呼出前 `FindWindow("Tauri Window","QuickToolbox")` 找不到窗口属正常；便签窗默认逻辑 360×260
+- 主窗口由 Rust 动态创建（`MAIN_LABEL = "main"`），隐藏释放后再次呼出会重建；`tauri.conf.json` 里不要重新加静态窗口，否则会破坏低内存模式
+- 默认呼出方式是「双击 Ctrl」（`GetAsyncKeyState` 25ms 轮询）；自动化时 `keybd_event` 需保持按下 ≥ 35ms 再抬起，两次点击间隔约 160ms 最稳。不要用瞬时按下+抬起模拟（可能短于轮询周期）
 - `Alt+Space` 在本机被 uTools 占用，不要在测试里假设 `Alt+Space` 是本程序快捷键
 - 结束进程不要用 `taskkill` / `Stop-Process`（沙箱里可能挂起），用后台任务里 `$p.Kill()`
 - 模拟粘贴中文时用 `Set-Clipboard` + `Ctrl+V`，不要用 `SendKeys`（当前中文输入法会触发候选栏）
@@ -118,13 +124,18 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 | 便签窗恢复后识别不到 | 依赖 URL 查询串 | 用窗口 label `pin-<pinId>` 识别 |
 | 便签窗大小异常 | 逻辑像素 / 物理像素混用 | `width` / `height` 用逻辑像素；`Resized` 按 `scale_factor` 换算；`x` / `y` 保持物理像素 |
 | 首页统计显示旧数据 | 窗口隐藏启动时事件早于页面加载 | 监听窗口聚焦 + `clipboard-changed` 事件刷新 |
-| `Alt+Space` 呼出的是 uTools | 快捷键被占用 | 默认 `Alt+Q` + 依次回退探测，首页显示实际生效键 |
+| `Alt+Space` 呼出的是 uTools | 快捷键被占用 | 默认 `DoubleCtrl`（不占系统热键）+ 组合键失败回退探测，首页显示实际生效键 |
+| 双击 Ctrl 第一次能呼出、之后无反应 / 键盘钩子失联 | `WH_KEYBOARD_LL` 回调超时会被 Windows 静默卸载（且无法感知） | 不要回退到低级键盘钩子；使用现有 `GetAsyncKeyState` 25ms 轮询（`double_tap` 模块）。轮询扫描其它按键时要跳过通用修饰键 VK：`0x10` Shift / `0x11` Ctrl / `0x12` Alt，否则 Ctrl 自己会被当成「其它键」 |
+| 隐藏释放窗口后整个程序退出 | 销毁最后一个窗口触发默认退出 | 保留 `RunEvent::ExitRequested` 中的 `prevent_exit()`（仅在 `code.is_none()` 时）；退出走 `app.exit(0)` |
+| 首次呼出瞬间就被失焦隐藏 | 新窗口尚未拿到前台焦点 | 保留 `LAST_SHOW_MS` + `mark_shown()` 的 600ms 失焦宽限 |
+| 首次构建后找不到主窗口声明 | 已改为按需创建 | 主窗口只在 `create_main_window()` 中动态创建，`tauri.conf.json` 的 `windows` 保持 `[]` |
 | NSIS 打包偶发 `拒绝访问 (os error 5)` | 杀毒 / 文件占用瞬时冲突 | 重试一次 `tauri:build` 即可 |
 
 ## 9. 数据与调试
 
 - 数据目录：`%APPDATA%\com.quicktoolbox.desktop\`
-  - `data.json`：设置、剪贴板历史、备忘录、翻译历史、置顶窗位置
+  - `data.json`：设置（含 `autoStart / releaseOnHide / favoritePlugins`）、剪贴板历史、备忘录、翻译历史、置顶窗位置
   - `images\<itemId>.png`：剪贴板图片原图
+- 开机自启注册表：`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 值名 `QuickToolbox`（值与 `data.json` 的 `autoStart` 应保持一致；测试时先备份用户真实数据目录）
 - 重置数据：退出程序后删除整个数据目录即可
 - 查看/修改数据前先退出程序，避免内存数据覆盖文件（程序退出时会原子写回）

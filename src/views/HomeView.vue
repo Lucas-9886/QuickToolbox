@@ -7,9 +7,11 @@ import type { IconName } from "@/components/icons";
 import { api, errText } from "@/core/api";
 import { toast } from "@/core/toast";
 import type { ClipItem, Note, PluginId } from "@/core/types";
-import { debounce, formatTime, oneLine } from "@/core/utils";
-import { PLUGINS } from "@/plugins/registry";
+import { debounce, formatTime, hotkeyKeys, oneLine } from "@/core/utils";
+import type { PluginMeta } from "@/plugins/registry";
 import { tryCalc } from "@/plugins/calculator/eval";
+
+defineProps<{ plugins: PluginMeta[] }>();
 
 const emit = defineEmits<{
   (e: "open", payload: { id: PluginId; query?: string; noteId?: string }): void;
@@ -34,7 +36,7 @@ const selected = ref(0);
 const clipResults = ref<ClipItem[]>([]);
 const notesAll = ref<Note[]>([]);
 const counts = reactive({ clip: 0, notes: 0, history: 0 });
-const hotkeyKeys = ref<string[]>(["Alt", "Q"]);
+const hotkeyBadges = ref<string[]>(["双击", "Ctrl"]);
 
 const trimmed = computed(() => query.value.trim());
 
@@ -242,20 +244,18 @@ function statText(id: PluginId): string {
 
 async function refreshStats() {
   try {
-    const [clips, notes, history, settings] = await Promise.all([
+    const [clips, notes, history, activeHotkey] = await Promise.all([
       api.clipboardList(null, "all"),
       api.notesList(),
       api.translateHistory(),
-      api.getSettings(),
+      api.getActiveHotkey(),
     ]);
     counts.clip = clips.length;
     notesAll.value = notes;
     counts.notes = notes.length;
     counts.history = history.length;
-    hotkeyKeys.value = settings.hotkey
-      .split("+")
-      .map((k) => k.trim())
-      .filter(Boolean);
+    // 显示「实际生效」的呼出方式（可能与设置里保存的不同：被占用时已自动回退）
+    if (activeHotkey) hotkeyBadges.value = hotkeyKeys(activeHotkey);
   } catch {
     /* 首页统计失败不阻塞使用 */
   }
@@ -299,7 +299,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="brand-text">
           <h1>QuickToolbox</h1>
-          <p>本地效率工具箱 · 剪贴板 / 备忘录 / 翻译 与 {{ PLUGINS.length - 3 }} 个离线小工具</p>
+          <p>本地效率工具箱 · 已启用 {{ plugins.length }} 个插件</p>
         </div>
       </div>
 
@@ -317,16 +317,16 @@ onBeforeUnmount(() => {
           <Icon name="close" :size="13" />
         </button>
         <span v-else class="kbd-group">
-          <kbd v-for="k in hotkeyKeys" :key="k" class="kbd">{{ k }}</kbd>
+          <kbd v-for="k in hotkeyBadges" :key="k" class="kbd">{{ k }}</kbd>
         </span>
       </div>
     </div>
 
     <template v-if="!trimmed">
       <div class="home-scroll">
-        <div class="cards">
+        <div v-if="plugins.length" class="cards">
           <button
-            v-for="p in PLUGINS"
+            v-for="p in plugins"
             :key="p.id"
             class="plugin-card"
             @click="emit('open', { id: p.id })"
@@ -340,6 +340,15 @@ onBeforeUnmount(() => {
             <div class="pc-tag">{{ p.tagline }}</div>
             <div class="pc-desc">{{ p.description }}</div>
             <div class="pc-stat">{{ statText(p.id) }}</div>
+          </button>
+        </div>
+        <div v-else class="home-empty">
+          <div class="home-empty-icon"><Icon name="heart" :size="26" /></div>
+          <div class="home-empty-title">主菜单还没有插件</div>
+          <div class="home-empty-sub">去插件市场点亮爱心，把需要的工具加进主菜单；以后想用随时再加回来。</div>
+          <button class="btn-primary" @click="emit('open', { id: 'market' })">
+            <Icon name="market" :size="15" />
+            去插件市场逛逛
           </button>
         </div>
         <div class="home-tips">

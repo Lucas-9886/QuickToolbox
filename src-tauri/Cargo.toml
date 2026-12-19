@@ -1,6 +1,6 @@
 [package]
 name = "quick-toolbox"
-version = "0.2.0"
+version = "0.3.0"
 description = "QuickToolbox — 本地优先的轻量效率工具箱（剪贴板 / 备忘录 / 翻译 / 计算器 / 时间戳 / 编解码 / JSON / 密码）"
 authors = ["QuickToolbox"]
 edition = "2021"
@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 arboard = "3"
@@ -24,6 +25,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 md5 = "0.7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 [profile.release]
 panic = "abort"

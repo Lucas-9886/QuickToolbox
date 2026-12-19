@@ -7,7 +7,7 @@ import SettingsModal from "@/components/SettingsModal.vue";
 import { api, errText } from "@/core/api";
 import { toast, toastKind, toastMessage } from "@/core/toast";
 import type { PluginId, Settings } from "@/core/types";
-import { PLUGINS } from "@/plugins/registry";
+import { DEFAULT_FAVORITES, PLUGINS } from "@/plugins/registry";
 import ClipboardView from "@/plugins/clipboard/ClipboardView.vue";
 import NotesView from "@/plugins/notes/NotesView.vue";
 import TranslateView from "@/plugins/translator/TranslateView.vue";
@@ -17,6 +17,7 @@ import CodecView from "@/plugins/codec/CodecView.vue";
 import JsonView from "@/plugins/json/JsonView.vue";
 import PasswordView from "@/plugins/password/PasswordView.vue";
 import HomeView from "@/views/HomeView.vue";
+import MarketView from "@/views/MarketView.vue";
 
 // 同一份前端代码同时服务「主面板」与「桌面置顶便签窗」：
 // 便签窗的窗口 label 形如 "pin-<pinId>"，据此识别自己是哪个置顶便签
@@ -35,19 +36,24 @@ const pinId = resolvePinId();
 const active = ref<PluginId>("home");
 const settingsOpen = ref(false);
 const settings = ref<Settings | null>(null);
+/** 已收藏到主菜单的插件 id（来自设置 favoritePlugins） */
+const favorites = ref<string[]>([...DEFAULT_FAVORITES]);
 const clipboardQuery = ref<string | undefined>(undefined);
 const notesTarget = ref<string | null>(null);
 const translatePrefill = ref<string | undefined>(undefined);
 const translateSeq = ref(0);
 let unlisten: UnlistenFn | undefined;
 
+const visiblePlugins = computed(() => PLUGINS.filter((p) => favorites.value.includes(p.id)));
+
 const currentTitle = computed(() => {
   if (active.value === "home") return "QuickToolbox";
+  if (active.value === "market") return "插件市场";
   return PLUGINS.find((p) => p.id === active.value)?.name ?? "";
 });
 
 const isPluginId = (v: unknown): v is PluginId =>
-  v === "home" || PLUGINS.some((p) => p.id === v);
+  v === "home" || v === "market" || PLUGINS.some((p) => p.id === v);
 
 function openPlugin(id: PluginId) {
   if (id === "clipboard") clipboardQuery.value = undefined;
@@ -93,6 +99,13 @@ async function openSettings() {
 
 function onSettingsSaved(s: Settings) {
   settings.value = s;
+  favorites.value = [...s.favoritePlugins];
+}
+
+/** 插件市场里点亮 / 取消爱心后立即刷新主菜单（左侧栏 + 首页卡片） */
+function onFavoritesChanged(ids: string[]) {
+  favorites.value = [...ids];
+  if (settings.value) settings.value = { ...settings.value, favoritePlugins: [...ids] };
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
@@ -113,6 +126,9 @@ onMounted(async () => {
 
   try {
     settings.value = await api.getSettings();
+    if (Array.isArray(settings.value.favoritePlugins)) {
+      favorites.value = [...settings.value.favoritePlugins];
+    }
   } catch {
     /* 设置稍后在设置弹窗里再加载 */
   }
@@ -147,7 +163,7 @@ onBeforeUnmount(() => {
           <Icon name="home" :size="19" />
         </button>
         <button
-          v-for="p in PLUGINS"
+          v-for="p in visiblePlugins"
           :key="p.id"
           class="rail-btn"
           :class="{ active: active === p.id }"
@@ -155,6 +171,15 @@ onBeforeUnmount(() => {
           @click="openPlugin(p.id)"
         >
           <Icon :name="p.icon" :size="19" />
+        </button>
+        <div class="rail-divider" aria-hidden="true" />
+        <button
+          class="rail-btn"
+          :class="{ active: active === 'market' }"
+          title="插件市场"
+          @click="openPlugin('market')"
+        >
+          <Icon name="market" :size="19" />
         </button>
       </nav>
       <div class="rail-bottom">
@@ -185,9 +210,16 @@ onBeforeUnmount(() => {
       <section class="content">
         <HomeView
           v-if="active === 'home'"
+          :plugins="visiblePlugins"
           @open="onHomeOpen"
           @translate="onTranslate"
           @new-note="onNewNote"
+        />
+        <MarketView
+          v-else-if="active === 'market'"
+          :favorites="favorites"
+          @changed="onFavoritesChanged"
+          @open="openPlugin"
         />
         <ClipboardView v-else-if="active === 'clipboard'" :initial-query="clipboardQuery" />
         <NotesView v-else-if="active === 'notes'" :initial-note-id="notesTarget" />

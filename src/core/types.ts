@@ -2,6 +2,7 @@
 
 export type PluginId =
   | "home"
+  | "market"
   | "clipboard"
   | "notes"
   | "translator"
@@ -10,6 +11,9 @@ export type PluginId =
   | "codec"
   | "json"
   | "password";
+
+/** 可收藏到主菜单的插件 id（排除 home / market 这类框架视图） */
+export type ToolPluginId = Exclude<PluginId, "home" | "market">;
 
 export interface ClipItem {
   id: string;
@@ -59,6 +63,12 @@ export interface Settings {
   llmApiKey: string;
   llmModel: string;
   hideOnBlur: boolean;
+  /** 开机自启（登录系统后隐藏到托盘运行） */
+  autoStart: boolean;
+  /** 低内存模式：隐藏约 3 秒后释放界面内存（销毁 WebView，下次呼出重新加载） */
+  releaseOnHide: boolean;
+  /** 主菜单（左侧栏 + 首页卡片）显示的插件 id */
+  favoritePlugins: string[];
 }
 
 export interface TranslateResult {

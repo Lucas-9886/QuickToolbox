@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import Icon from "@/components/Icon.vue";
 import { api, errText } from "@/core/api";
 import { toast } from "@/core/toast";
 import type { Settings } from "@/core/types";
+import { hotkeyKeys, hotkeyLabel } from "@/core/utils";
 
 const props = defineProps<{ settings: Settings }>();
 const emit = defineEmits<{ (e: "close"): void; (e: "saved", s: Settings): void }>();
 
-const HOTKEYS = ["Alt+Q", "Alt+Space", "Ctrl+Alt+Space", "Ctrl+Space", "Ctrl+Shift+Space"];
+const HOTKEY_PRESETS = [
+  { value: "DoubleCtrl", label: "双击 Ctrl（推荐）", hint: "不占用系统热键，不会与其它应用抢注" },
+  { value: "DoubleAlt", label: "双击 Alt", hint: "不占用系统热键" },
+  { value: "DoubleShift", label: "双击 Shift", hint: "不占用系统热键" },
+  { value: "Ctrl+Alt+Q", label: "Ctrl+Alt+Q", hint: "组合键（系统全局热键）" },
+  { value: "Ctrl+Shift+Space", label: "Ctrl+Shift+Space", hint: "组合键（系统全局热键）" },
+  { value: "Alt+Q", label: "Alt+Q", hint: "组合键（系统全局热键）" },
+];
 const MAX_ITEMS = [200, 500, 1000, 2000];
 const PROVIDERS = [
   { id: "auto", label: "自动（彩云小译 → Google → MyMemory）" },
@@ -26,20 +34,96 @@ const LLM_PRESETS = [
   { id: "ollama", name: "Ollama 本地（免 Key）", baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b", local: true },
 ];
 
-function applyPreset(p: (typeof LLM_PRESETS)[number]) {
+const form = reactive<Settings>({
+  ...props.settings,
+  favoritePlugins: [...props.settings.favoritePlugins],
+});
+const dataDir = ref("");
+const saving = ref(false);
+const recording = ref(false);
+const recordHint = ref("");
+const activeHotkey = ref("");
+
+const maxOptions = MAX_ITEMS.includes(form.clipboardMaxItems)
+  ? MAX_ITEMS
+  : [...MAX_ITEMS, form.clipboardMaxItems].sort((a, b) => a - b);
+
+function applyLlmPreset(p: (typeof LLM_PRESETS)[number]) {
   form.llmBaseUrl = p.baseUrl;
   form.llmModel = p.model;
   if (p.local && !form.llmApiKey.trim()) form.llmApiKey = "ollama";
 }
 
-const form = reactive<Settings>({ ...props.settings });
-const dataDir = ref("");
-const saving = ref(false);
+// ------------------------- 快捷键录制 -------------------------
 
-const hotkeyOptions = HOTKEYS.includes(form.hotkey) ? HOTKEYS : [form.hotkey, ...HOTKEYS];
-const maxOptions = MAX_ITEMS.includes(form.clipboardMaxItems)
-  ? MAX_ITEMS
-  : [...MAX_ITEMS, form.clipboardMaxItems].sort((a, b) => a - b);
+function stopRecording() {
+  recording.value = false;
+  recordHint.value = "";
+}
+
+function toggleRecording() {
+  if (recording.value) {
+    stopRecording();
+  } else {
+    recording.value = true;
+    recordHint.value = "";
+  }
+}
+
+function applyHotkeyPreset(value: string) {
+  stopRecording();
+  form.hotkey = value;
+}
+
+function keyNameFromEvent(e: KeyboardEvent): string | null {
+  const code = e.code || "";
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(e.key)) return e.key;
+  if (code === "Space") return "Space";
+  // 兜底：部分输入法 / 注入按键没有 code，只用 key
+  if (/^[a-zA-Z]$/.test(e.key)) return e.key.toUpperCase();
+  if (/^[0-9]$/.test(e.key)) return e.key;
+  if (e.key === " ") return "Space";
+  return null;
+}
+
+function onRecorderKey(e: KeyboardEvent) {
+  if (!recording.value) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat) return;
+  // 未按任何修饰键的 Esc：取消录制（不关闭设置弹窗）
+  if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+    stopRecording();
+    return;
+  }
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) {
+    recordHint.value = mods.length
+      ? `已按 ${mods.join(" + ")}，再按一个主键…（Esc 取消）`
+      : "请按下一个主键…（Esc 取消）";
+    return;
+  }
+  if (e.metaKey) {
+    recordHint.value = "不支持 Win 键，请改用 Ctrl / Alt / Shift";
+    return;
+  }
+  const main = keyNameFromEvent(e);
+  if (!main) {
+    recordHint.value = "不支持该按键，请用 字母 / 数字 / F1–F12 / 空格";
+    return;
+  }
+  if (mods.length === 0 && !/^F\d+$/.test(main)) {
+    recordHint.value = "请至少按住一个修饰键（Ctrl / Alt / Shift）";
+    return;
+  }
+  form.hotkey = [...mods, main].join("+");
+  stopRecording();
+}
 
 onMounted(async () => {
   try {
@@ -47,18 +131,35 @@ onMounted(async () => {
   } catch {
     dataDir.value = "（仅在桌面应用中可见）";
   }
+  try {
+    activeHotkey.value = await api.getActiveHotkey();
+  } catch {
+    /* 忽略 */
+  }
+  try {
+    form.autoStart = await api.getAutostartStatus();
+  } catch {
+    /* 以设置里的值为准 */
+  }
+  window.addEventListener("keydown", onRecorderKey, true);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onRecorderKey, true);
 });
 
 async function save() {
   if (saving.value) return;
+  if (recording.value) stopRecording();
   saving.value = true;
   try {
-    const updated = await api.updateSettings({ ...form });
+    const updated = await api.updateSettings({ ...form, favoritePlugins: [...form.favoritePlugins] });
+    activeHotkey.value = updated.hotkey;
     toast("设置已保存", "success");
     emit("saved", updated);
     emit("close");
   } catch (e) {
-    toast(errText(e), "error", 3200);
+    toast(errText(e), "error", 3600);
   } finally {
     saving.value = false;
   }
@@ -82,15 +183,61 @@ async function save() {
         <section class="form-sec">
           <div class="form-sec-title">呼出与窗口</div>
           <div class="form-row">
-            <label>全局呼出快捷键</label>
-            <select v-model="form.hotkey">
-              <option v-for="k in hotkeyOptions" :key="k" :value="k">{{ k }}</option>
-            </select>
+            <label>呼出快捷键</label>
+            <div class="hotkey-control">
+              <div class="hotkey-display" :class="{ recording }">
+                <template v-if="recording">
+                  <span class="hotkey-rec-msg">{{ recordHint || "请按下新快捷键…（Esc 取消）" }}</span>
+                </template>
+                <template v-else>
+                  <kbd v-for="k in hotkeyKeys(form.hotkey)" :key="k" class="kbd">{{ k }}</kbd>
+                </template>
+              </div>
+              <button type="button" class="btn-ghost sm" @click="toggleRecording">
+                {{ recording ? "取消录制" : "录制" }}
+              </button>
+            </div>
           </div>
+          <div class="form-row">
+            <label>快捷预设</label>
+            <div class="preset-row">
+              <button
+                v-for="p in HOTKEY_PRESETS"
+                :key="p.value"
+                type="button"
+                class="chip"
+                :class="{ active: form.hotkey === p.value }"
+                :title="p.hint"
+                @click="applyHotkeyPreset(p.value)"
+              >
+                {{ p.label }}
+              </button>
+            </div>
+          </div>
+          <p class="form-hint">
+            当前生效：<b class="hotkey-active">{{ hotkeyLabel(activeHotkey) || "—" }}</b>。Alt+Space 容易被 uTools
+            / 系统菜单占用；推荐「双击 Ctrl」——不占用系统热键，不会与其它应用抢注。
+          </p>
           <div class="form-row">
             <label>主面板失焦时自动隐藏</label>
             <input type="checkbox" v-model="form.hideOnBlur" class="checkbox" />
           </div>
+        </section>
+
+        <section class="form-sec">
+          <div class="form-sec-title">启动与性能</div>
+          <div class="form-row">
+            <label>开机自启（登录后隐藏到托盘运行）</label>
+            <input type="checkbox" v-model="form.autoStart" class="checkbox" />
+          </div>
+          <div class="form-row">
+            <label>低内存模式：隐藏约 3 秒后释放界面</label>
+            <input type="checkbox" v-model="form.releaseOnHide" class="checkbox" />
+          </div>
+          <p class="form-hint">
+            开机自启后不加载界面，仅常驻托盘（几 MB 内存）；首次呼出才创建界面，隐藏约 3 秒后自动释放，下次呼出约 0.5
+            秒重新加载。关闭低内存模式则保留界面，换取再次呼出零等待。
+          </p>
         </section>
 
         <section class="form-sec">
@@ -163,7 +310,7 @@ async function save() {
                   type="button"
                   class="chip"
                   :title="`${p.baseUrl} · ${p.model}`"
-                  @click="applyPreset(p)"
+                  @click="applyLlmPreset(p)"
                 >
                   {{ p.name }}
                 </button>

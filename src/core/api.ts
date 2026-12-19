@@ -25,6 +25,8 @@ export const api = {
   // ---- 设置 / 通用 ----
   getSettings: () => call<Settings>("get_settings"),
   updateSettings: (settings: Settings) => call<Settings>("update_settings", { settings }),
+  getActiveHotkey: () => call<string>("get_active_hotkey"),
+  getAutostartStatus: () => call<boolean>("get_autostart_status"),
   getDataDir: () => call<string>("get_data_dir"),
   hideMain: () => call<void>("hide_main"),
   showMain: () => call<void>("show_main_cmd"),
