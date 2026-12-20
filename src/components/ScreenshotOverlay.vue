@@ -118,29 +118,43 @@ let startPt = { x: 0, y: 0 };
 let sel0: Rect | null = null;
 let handleIdx = -1;
 let mosaicCanvas: HTMLCanvasElement | null = null;
+let magCtx: CanvasRenderingContext2D | null = null;
 let pendingText: CanvasPoint | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let resizeObs: ResizeObserver | null = null;
+let redrawRaf = 0;
+let moveRaf = 0;
+let pendingMove: PointerEvent | null = null;
+let viewRect: { left: number; top: number; width: number; height: number } | null = null;
 
 const canvasW = computed(() => info.value?.width ?? 1);
 const canvasH = computed(() => info.value?.height ?? 1);
 
+function refreshViewRect() {
+  const cv = overlayCanvas.value;
+  const r = cv?.getBoundingClientRect();
+  viewRect = r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+  return viewRect;
+}
+function currentRect() {
+  return viewRect ?? refreshViewRect();
+}
 function unit(): number {
   const cv = overlayCanvas.value;
-  if (!cv) return 1;
-  const r = cv.getBoundingClientRect();
+  const r = currentRect();
+  if (!cv || !r) return 1;
   return r.width > 0 ? cv.width / r.width : 1;
 }
 function cssScaleX(): number {
   const cv = overlayCanvas.value;
-  if (!cv) return 1;
-  const r = cv.getBoundingClientRect();
+  const r = currentRect();
+  if (!cv || !r) return 1;
   return r.width / cv.width;
 }
 function cssScaleY(): number {
   const cv = overlayCanvas.value;
-  if (!cv) return 1;
-  const r = cv.getBoundingClientRect();
+  const r = currentRect();
+  if (!cv || !r) return 1;
   return r.height / cv.height;
 }
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
@@ -215,15 +229,12 @@ function drawPath(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[]
   ctx.stroke();
 }
 
-function drawAnn(ctx: CanvasRenderingContext2D, a: Ann) {
-  const u = unit();
+function drawAnn(ctx: CanvasRenderingContext2D, a: Ann, u: number) {
   ctx.save();
   ctx.strokeStyle = a.color;
   ctx.fillStyle = a.color;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.shadowColor = "rgba(0,0,0,.35)";
-  ctx.shadowBlur = 2.5 * u;
   switch (a.type) {
     case "rect":
       ctx.lineWidth = a.stroke;
@@ -313,12 +324,9 @@ function handlePoints(s: Rect): [number, number][] {
   ];
 }
 
-function drawHandles(ctx: CanvasRenderingContext2D, s: Rect) {
-  const u = unit();
+function drawHandles(ctx: CanvasRenderingContext2D, s: Rect, u: number) {
   const r = 5 * u;
   ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,.35)";
-  ctx.shadowBlur = 4 * u;
   for (const [hx, hy] of handlePoints(s)) {
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "rgba(86, 146, 255, 0.95)";
@@ -331,9 +339,22 @@ function drawHandles(ctx: CanvasRenderingContext2D, s: Rect) {
   ctx.restore();
 }
 
+function scheduleRedraw() {
+  if (redrawRaf) return;
+  redrawRaf = requestAnimationFrame(() => {
+    redrawRaf = 0;
+    redraw();
+  });
+}
+
 function redraw() {
+  if (redrawRaf) {
+    cancelAnimationFrame(redrawRaf);
+    redrawRaf = 0;
+  }
   const cv = overlayCanvas.value;
   if (!cv || !ovCtx) return;
+  refreshViewRect();
   const W = cv.width;
   const H = cv.height;
   const u = unit();
@@ -348,43 +369,41 @@ function redraw() {
       ctx.fillRect(hw.x, hw.y, hw.width, hw.height);
       ctx.strokeStyle = "rgba(140,210,255,.96)";
       ctx.lineWidth = Math.max(1, 1.7 * u);
-      ctx.shadowColor = "rgba(60,160,255,.65)";
-      ctx.shadowBlur = 7 * u;
       ctx.strokeRect(hw.x + 1, hw.y + 1, hw.width - 2, hw.height - 2);
       ctx.restore();
     }
     return;
   }
   // 选区外暗化
-  ctx.save();
+  const ys = Math.max(0, Math.min(H, s.y));
+  const ye = Math.max(0, Math.min(H, s.y + s.h));
+  const xs = Math.max(0, Math.min(W, s.x));
+  const xe = Math.max(0, Math.min(W, s.x + s.w));
   ctx.fillStyle = "rgba(4,7,16,.56)";
-  ctx.fillRect(0, 0, W, s.y);
-  ctx.fillRect(0, s.y + s.h, W, H - (s.y + s.h));
-  ctx.fillRect(0, s.y, s.x, s.h);
-  ctx.fillRect(s.x + s.w, s.y, W - (s.x + s.w), s.h);
-  ctx.restore();
+  if (ys > 0) ctx.fillRect(0, 0, W, ys);
+  if (ye < H) ctx.fillRect(0, ye, W, H - ye);
+  if (xs > 0) ctx.fillRect(0, ys, xs, ye - ys);
+  if (xe < W) ctx.fillRect(xe, ys, W - xe, ye - ys);
 
   // 标注（裁剪在选区内）
   ctx.save();
   ctx.beginPath();
   ctx.rect(s.x, s.y, s.w, s.h);
   ctx.clip();
-  for (const a of annotations.value) drawAnn(ctx, a);
-  if (draft) drawAnn(ctx, draft);
+  for (const a of annotations.value) drawAnn(ctx, a, u);
+  if (draft) drawAnn(ctx, draft, u);
   ctx.restore();
 
   // 选区边框
   ctx.save();
   ctx.strokeStyle = "rgba(255,255,255,.94)";
   ctx.lineWidth = Math.max(1, 1.25 * u);
-  ctx.shadowColor = "rgba(0,0,0,.55)";
-  ctx.shadowBlur = 4 * u;
   ctx.strokeRect(s.x + 0.5, s.y + 0.5, s.w - 1, s.h - 1);
   ctx.restore();
 
   // 手柄：仅当所有标注可撤销 / 空且处于选择工具时允许调整选区
   if (annotations.value.length === 0 && activeTool.value === "select") {
-    drawHandles(ctx, s);
+    drawHandles(ctx, s, u);
   }
 }
 
@@ -400,12 +419,12 @@ interface CanvasPoint {
 }
 function canvasPoint(e: PointerEvent): CanvasPoint {
   const cv = overlayCanvas.value!;
-  const r = cv.getBoundingClientRect();
-  const localX = e.clientX - r.left;
-  const localY = e.clientY - r.top;
+  const r = currentRect();
+  const localX = e.clientX - (r?.left ?? 0);
+  const localY = e.clientY - (r?.top ?? 0);
   return {
-    x: (localX * cv.width) / Math.max(1, r.width),
-    y: (localY * cv.height) / Math.max(1, r.height),
+    x: (localX * cv.width) / Math.max(1, r?.width ?? 1),
+    y: (localY * cv.height) / Math.max(1, r?.height ?? 1),
     localX,
     localY,
   };
@@ -458,9 +477,10 @@ function updateMagnifier(p: CanvasPoint) {
     return;
   }
   const mc = magCanvas.value;
-  if (!mc) return;
-  const mctx = mc.getContext("2d");
-  if (!mctx || !baseCtx) return;
+  const base = baseCanvas.value;
+  if (!mc || !base || !baseCtx) return;
+  const mctx = magCtx ?? (magCtx = mc.getContext("2d"));
+  if (!mctx) return;
   const size = mc.width;
   const sample = 15;
   const cell = size / sample;
@@ -471,52 +491,40 @@ function updateMagnifier(p: CanvasPoint) {
     return;
   }
   const half = 7;
-  let data: ImageData | null = null;
-  try {
-    data = baseCtx.getImageData(px - half, py - half, sample, sample);
-  } catch {
-    data = null;
-  }
-  mctx.clearRect(0, 0, size, size);
+  // 一次 drawImage 用最近邻放大 15×15 采样区，替代原先 225 次 fillRect 逐像素绘制
+  mctx.imageSmoothingEnabled = false;
+  mctx.fillStyle = "#0b0f1c";
+  mctx.fillRect(0, 0, size, size);
+  mctx.drawImage(base, px - half, py - half, sample, sample, 0, 0, size, size);
   let hex = "#------";
-  if (data) {
-    for (let y = 0; y < sample; y++) {
-      for (let x = 0; x < sample; x++) {
-        const i = (y * sample + x) * 4;
-        const a = data.data[i + 3];
-        if (a === 0) {
-          mctx.fillStyle = "#0b0f1c";
-        } else {
-          mctx.fillStyle = `rgb(${data.data[i]}, ${data.data[i + 1]}, ${data.data[i + 2]})`;
-        }
-        mctx.fillRect(Math.floor(x * cell), Math.floor(y * cell), Math.ceil(cell), Math.ceil(cell));
-      }
-    }
-    const ci = (half * sample + half) * 4;
+  try {
+    const c = baseCtx.getImageData(px, py, 1, 1).data;
     hex =
       "#" +
-      [data.data[ci], data.data[ci + 1], data.data[ci + 2]]
+      [c[0], c[1], c[2]]
         .map((v) => v.toString(16).padStart(2, "0"))
         .join("")
         .toUpperCase();
-    // 十字准星 + 中心像素描边
-    mctx.save();
-    mctx.strokeStyle = "rgba(255,255,255,.55)";
-    mctx.lineWidth = 1;
-    mctx.beginPath();
-    mctx.moveTo(half * cell + cell / 2, 0);
-    mctx.lineTo(half * cell + cell / 2, size);
-    mctx.moveTo(0, half * cell + cell / 2);
-    mctx.lineTo(size, half * cell + cell / 2);
-    mctx.stroke();
-    mctx.strokeStyle = "rgba(0,0,0,.85)";
-    mctx.lineWidth = 2;
-    mctx.strokeRect(half * cell + 1, half * cell + 1, cell - 2, cell - 2);
-    mctx.strokeStyle = "rgba(255,255,255,.95)";
-    mctx.lineWidth = 1;
-    mctx.strokeRect(half * cell, half * cell, cell, cell);
-    mctx.restore();
+  } catch {
+    /* 画布被跨域污染等异常保留占位色值 */
   }
+  // 十字准星 + 中心像素描边
+  mctx.save();
+  mctx.strokeStyle = "rgba(255,255,255,.55)";
+  mctx.lineWidth = 1;
+  mctx.beginPath();
+  mctx.moveTo(half * cell + cell / 2, 0);
+  mctx.lineTo(half * cell + cell / 2, size);
+  mctx.moveTo(0, half * cell + cell / 2);
+  mctx.lineTo(size, half * cell + cell / 2);
+  mctx.stroke();
+  mctx.strokeStyle = "rgba(0,0,0,.85)";
+  mctx.lineWidth = 2;
+  mctx.strokeRect(half * cell + 1, half * cell + 1, cell - 2, cell - 2);
+  mctx.strokeStyle = "rgba(255,255,255,.95)";
+  mctx.lineWidth = 1;
+  mctx.strokeRect(half * cell, half * cell, cell, cell);
+  mctx.restore();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const boxW = 112;
@@ -640,12 +648,14 @@ function updateHoverFromPointer(p: { x: number; y: number }) {
       if (top < 8) top = win.y * sy + 8;
       hoverTagStyle.value = { left, top };
     }
-    redraw();
+    scheduleRedraw();
   }
 }
 
 function onPointerDown(e: PointerEvent) {
   if (e.button !== 0 || busy.value || !ready.value) return;
+  refreshViewRect();
+  if (pendingMove) cancelPendingMove();
   if (textEditor.value) commitText();
   if (paletteOpen.value) paletteOpen.value = false;
   const p = canvasPoint(e);
@@ -727,7 +737,28 @@ function onPointerDown(e: PointerEvent) {
   redraw();
 }
 
+function cancelPendingMove() {
+  if (moveRaf) {
+    cancelAnimationFrame(moveRaf);
+    moveRaf = 0;
+  }
+  pendingMove = null;
+}
+
+// 高频指针事件按帧合并：每帧最多处理一次命中测试 / 放大镜 / 画布重绘
 function onPointerMove(e: PointerEvent) {
+  if (!ready.value) return;
+  pendingMove = e;
+  if (moveRaf) return;
+  moveRaf = requestAnimationFrame(() => {
+    moveRaf = 0;
+    const ev = pendingMove;
+    pendingMove = null;
+    if (ev) processPointerMove(ev);
+  });
+}
+
+function processPointerMove(e: PointerEvent) {
   if (!ready.value) return;
   const p = canvasPoint(e);
   if (!gesture) {
@@ -759,7 +790,7 @@ function onPointerMove(e: PointerEvent) {
     sel.value = r;
     cursorCss.value = "crosshair";
     updateSizeTag();
-    redraw();
+    scheduleRedraw();
     updateMagnifier(p);
     return;
   }
@@ -773,7 +804,7 @@ function onPointerMove(e: PointerEvent) {
       h: sel0.h,
     };
     updateSizeTag();
-    redraw();
+    scheduleRedraw();
     return;
   }
   if (gesture === "resize" && sel0) {
@@ -788,7 +819,7 @@ function onPointerMove(e: PointerEvent) {
     if ([4, 5, 6].includes(handleIdx)) b = clamp(p.y, t + min, canvasH.value);
     sel.value = { x: l, y: t, w: r - l, h: b - t };
     updateSizeTag();
-    redraw();
+    scheduleRedraw();
     return;
   }
   if (gesture === "draw" && draft && s) {
@@ -807,7 +838,7 @@ function onPointerMove(e: PointerEvent) {
         draft.points.push({ x: cp.x, y: cp.y });
       }
     }
-    redraw();
+    scheduleRedraw();
   }
 }
 
@@ -828,6 +859,10 @@ function finalizeSelection() {
 }
 
 function onPointerUp(e: PointerEvent) {
+  if (pendingMove) {
+    cancelPendingMove();
+    processPointerMove(e);
+  }
   if (!gesture) {
     if (pendingText) {
       const pt = pendingText;
@@ -909,6 +944,7 @@ function onDoubleClick(e: MouseEvent) {
 }
 
 function onPointerLeave() {
+  cancelPendingMove();
   if (!gesture) {
     magInfo.value = null;
     if (!sel.value && hoverWin.value) {
@@ -979,7 +1015,8 @@ async function exportPngBase64(): Promise<string> {
   ctx.drawImage(base, x, y, w, h, 0, 0, w, h);
   ctx.save();
   ctx.translate(-x, -y);
-  for (const a of annotations.value) drawAnn(ctx, a);
+  const u = unit();
+  for (const a of annotations.value) drawAnn(ctx, a, u);
   ctx.restore();
   const blob = await new Promise<Blob>((resolve, reject) => {
     c.toBlob((b) => (b ? resolve(b) : reject(new Error("导出截图失败"))), "image/png");
@@ -1125,8 +1162,10 @@ function updateToolbarPos() {
 }
 
 function onWindowResize() {
+  refreshViewRect();
   updateSizeTag();
   updateToolbarPos();
+  scheduleRedraw();
 }
 
 // ---------------------------------------------------------------------------
@@ -1166,6 +1205,7 @@ onMounted(async () => {
     baseCtx = base.getContext("2d", { willReadFrequently: true });
     ovCtx = ov.getContext("2d");
     if (!baseCtx || !ovCtx) throw new Error("无法初始化画布");
+    refreshViewRect();
 
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -1174,6 +1214,13 @@ onMounted(async () => {
       img.onerror = () => reject(new Error("加载截屏画面失败"));
       img.src = inf.imageUrl;
     });
+    if (typeof img.decode === "function") {
+      try {
+        await img.decode();
+      } catch {
+        /* 解码失败会在下面的 drawImage / getImageData 中暴露 */
+      }
+    }
     baseCtx.drawImage(img, 0, 0, W, H);
     // 触发一次像素读取，尽早暴露跨域 / 画布污染问题
     baseCtx.getImageData(0, 0, 1, 1);
@@ -1203,6 +1250,11 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("resize", onWindowResize);
   resizeObs?.disconnect();
+  cancelPendingMove();
+  if (redrawRaf) {
+    cancelAnimationFrame(redrawRaf);
+    redrawRaf = 0;
+  }
   if (toastTimer) clearTimeout(toastTimer);
 });
 </script>

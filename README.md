@@ -4,7 +4,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-[![Version](https://img.shields.io/badge/version-0.6.0-6c8cff)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.1-6c8cff)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6)](#)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB)](https://tauri.app)
 [![Vue](https://img.shields.io/badge/Vue-3.x-42b883)](https://vuejs.org)
@@ -30,8 +30,8 @@ Ten built-in tools ship out of the box as a starter kit and reference implementa
 
 | Plugin | Group | Capabilities |
 | --- | --- | --- |
-| **Screenshot** | Core | Native local capture: freeze-frame region selection; hover to highlight real windows with title & size, click to capture the whole window; 8-handle resize/move; magnifier with HEX color + pixel coordinates; rect / ellipse / arrow / pen / highlighter / mosaic / text / step counter, 8 colors + custom, 3 stroke widths, undo/redo; `Enter` copy (also added to clipboard history), `Ctrl+S` save PNG, `Ctrl+P` pin to desktop; full screen, 3/5 s delay, global hotkey and tray entry |
-| **Clipboard** | Core | Records text/image history; keyboard-first: `↑/↓` select, `Enter` copy, `Space` preview, `Ctrl+1…9` quick copy, `Ctrl+D` favorite, `Del` delete, `Ctrl+F` search; tab counts, favorites pinned first, real image dimensions; image lightbox with pointer-anchored zoom, bounded pan + inertia, fit ↔ 1:1, multi-image navigation; pin as a frameless desktop note; pinned image window supports zoom/pan/drag-window/resize handles and restores position & size |
+| **Screenshot** | Core | Native local capture: freeze-frame region selection; hover to highlight real windows with title & size, click to capture the whole window; 8-handle resize/move; magnifier with HEX color + pixel coordinates; rect / ellipse / arrow / pen / highlighter / mosaic / text / step counter, 8 colors + custom, 3 stroke widths, undo/redo; `Enter` copy (also added to clipboard history), `Ctrl+S` save PNG, `Ctrl+P` pin to desktop at the exact captured screen size (1:1 pure image, no canvas); full screen, 3/5 s delay, global hotkey and tray entry; frozen frames stay in memory as fast PNGs (no temp files) with rAF-coalesced overlay input |
+| **Clipboard** | Core | Records text/image history; keyboard-first: `↑/↓` select, `Enter` copy, `Space` preview, `Ctrl+1…9` quick copy, `Ctrl+D` favorite, `Del` delete, `Ctrl+F` search; tab counts, favorites pinned first, real image dimensions; image lightbox with pointer-anchored zoom, bounded pan + inertia, fit ↔ 1:1, multi-image navigation; pin as a frameless desktop note; pinned **images** open as a 1:1 pure-image window at their original on-screen size (no title bar, border or empty canvas — controls float in only on hover) with zoom/pan/drag-window/resize handles and restored position & size |
 | **Notes** | Core | Create / edit / delete / pin; 450 ms debounced autosave; local search; persisted locally |
 | **Translator** | Core | Auto zh ⇄ en direction; China-friendly free sources first: Caiyun → Google → MyMemory fallback; optional Baidu Translate (free quota), DeepL, OpenAI-compatible LLM (built-in presets for Zhipu GLM-4-Flash / SiliconFlow Qwen / DeepSeek / Ollama); history and one-click copy |
 | **QuickShare** | Network | LAN transfer between phone and PC with **no app install on the phone**: embedded HTTP server + responsive web page; pair by QR (one-time token, 120 s) or 6-digit code confirmed on the PC; send links/text/images/files from phone → PC, and text/links/files from PC → phone; streamed raw uploads up to 50 MB with progress; desktop inbox with filters, image lightbox, copy to clipboard history, save to Notes, save-as, pin and cleanup; per-device tokens stored as SHA-256 hashes, 8 failed pairings/min rate limit, filename sanitization |
@@ -49,7 +49,7 @@ Ten built-in tools ship out of the box as a starter kit and reference implementa
 | --- | --- |
 | ![](docs/screenshots/quickshare.png) | ![](docs/screenshots/quickshare-mobile.png) |
 
-| Clipboard (keyboard-first) | Image lightbox | Pinned image window |
+| Clipboard (keyboard-first) | Image lightbox | Pinned image window (1:1) |
 | --- | --- | --- |
 | ![](docs/screenshots/clipboard.png) | ![](docs/screenshots/clipboard-lightbox.png) | ![](docs/screenshots/pin.png) |
 
@@ -180,7 +180,7 @@ Build outputs:
 | Unified home search | Type to match clipboard / notes, evaluate math inline, preview Unix timestamps, translate a sentence, or create a note; `↑/↓` select, `Enter` run, `Esc` clear / back |
 | Clipboard keyboard | `↑/↓` (`Home/End`) select, `Enter` copy, `Space` preview (image lightbox / full text preview), `Ctrl+1…9` copy the first nine, `Ctrl+D` favorite, `Delete` remove, `Ctrl+F` or `/` search; inside the search box `↑/↓` moves, `Enter` copies, `Esc` clears / blurs |
 | Image lightbox | Click a thumbnail or press `Space`; mouse wheel / pinch zooms around the pointer; drag to pan when zoomed; `Fit` ↔ `1:1` (double-click, `0`/`1`/`+`/`-`); `←/→` or side buttons switch images; `Ctrl+C` copy, `Ctrl+P` pin, `Esc`/`Space`/click outside closes |
-| Pinned image window | Wheel zoom around pointer; drag to pan when zoomed; at Fit, drag the image to move the whole window; 8 edge/corner handles resize the window (bottom-right grip); double-click toggles Fit ↔ 1:1; `+/-/0/1` zoom; drag title bar to move; pin toggles always-on-top; copy; position and size are remembered |
+| Pinned image window | Opens at its exact on-screen size (1:1) as a pure image window — no title bar, border or extra canvas; text pins keep the framed note. Hover to reveal floating controls (always-on-top, copy, close, zoom bar and resize handles); wheel zoom around pointer; drag to pan when zoomed, drag the image itself to move the window when not zoomed; double-click toggles Fit ↔ 1:1; `+/-/0/1` zoom; position and size are remembered (oversized images are clamped to the monitor). |
 | Screenshot | Global `Ctrl+Alt+A` (recordable or disable in Settings) or tray / workbench entry. Hover a window to highlight it, click to capture whole window; drag for region; move pointer for magnifier HEX & coordinates; annotation tools `V R E A P H M T N`; `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo; `Enter` copy, `Ctrl+S` save PNG, `Ctrl+P` pin to desktop; `Esc` / right-click cancels; workbench also offers full screen and 3/5 s delay |
 | QuickShare | Plugin Market → heart on **快传** → open it → **开启局域网快传**. Phone on the same Wi-Fi scans the QR (or opens the shown URL / copied invite link and enters the 6-digit code, then click **允许** on the PC) |
 | Data location | Shown at the bottom of Settings (Windows: `%APPDATA%\com.quicktoolbox.desktop\` with `data.json` and `images/`). QuickShare files default to `D:\QuickToolbox\QuickShare\files` when `D:\QuickToolbox` exists, otherwise `%APPDATA%\com.quicktoolbox.desktop\quickshare\files`; override with `QUICKTOOLBOX_QUICKSHARE_DIR` |
@@ -262,14 +262,16 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full design (window
 
 - `.\scripts\check.ps1`: `vue-tsc --noEmit` → `vite build` → `cargo test --lib`; fails immediately if any step fails.
 - TypeScript `strict`, `noUnusedLocals` and `noUnusedParameters` enabled.
-- 17 Rust unit tests: atomic store round-trip, clipboard dedupe & trimming, default favorites, translation history, Caiyun/Baidu parsing & signing, language detection, corrupted-file fallback, QuickShare filename sanitization / MIME detection / link classification / list trimming / token hashing, and more.
+- 18 Rust unit tests: atomic store round-trip, clipboard dedupe & trimming, pinned image 1:1 sizing (HiDPI + monitor clamp), default favorites, translation history, Caiyun/Baidu parsing & signing, language detection, corrupted-file fallback, QuickShare filename sanitization / MIME detection / link classification / list trimming / token hashing, and more.
 - QuickShare v0.6.0 was verified end-to-end with a Windows PC build plus headless Chromium acting as the phone: QR-token auto pairing, manual code pairing with PC approval, link/text send & dedupe, multi-megabyte streamed uploads, outbox inline images & downloads, image lightbox zoom, clipboard-history integration, Notes export, device revocation, outbox cleanup, pairing rate limiting, 50 MB limit, path traversal rejection, and LAN-server auto-restart on app relaunch.
+- v0.6.1 was verified on a 3840×2160 @ 200% Windows PC: screenshot region overlay opened ~45% faster (cold 653→362 ms, warm 447→249 ms); pinned screenshot and pinned clipboard image both opened as 500×300 logical windows showing 1000×600 px images edge-to-edge at 100% with no header, controls hidden until hover; annotation undo/redo, magnifier and clipboard copy history all passed with zero console errors.
 - Data writes use temp-file + atomic rename; a corrupted `data.json` falls back to defaults instead of crashing.
 - Verified on a real Windows machine at 3840×2160 with 200% scaling across the full regression checklist in `CHANGELOG.md`.
 
 ## Roadmap & Changelog
 
-- **v0.6.0 (current):** QuickShare — LAN phone ↔ PC transfer with an embedded HTTP server, phone-free-install web app, one-time QR invites, 6-digit code pairing, streamed 50 MB uploads, desktop inbox with image lightbox and Notes/clipboard integration, and PC → phone outbox.
+- **v0.6.1 (current):** 1:1 pure-image pinned windows (screenshot / clipboard images) with hover-only controls, plus screenshot latency optimization (in-memory fast PNG cache, skipped redundant decoding, rAF-coalesced overlay interactions).
+- **v0.6.0:** QuickShare — LAN phone ↔ PC transfer with an embedded HTTP server, phone-free-install web app, one-time QR invites, 6-digit code pairing, streamed 50 MB uploads, desktop inbox with image lightbox and Notes/clipboard integration, and PC → phone outbox.
 - **v0.7.0:** dynamic plugin ecosystem, data backup/migration, more built-in utilities—see [docs/ROADMAP.md](docs/ROADMAP.md).
 - Historical changes: [CHANGELOG.md](CHANGELOG.md).
 

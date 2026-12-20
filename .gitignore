@@ -9,3 +9,7 @@ src-tauri/gen/
 cargo-check.log
 .DS_Store
 Thumbs.db
+
+# 本地运行时数据（快传收件箱 / 截屏保存目录）
+QuickShare/
+Screenshots/

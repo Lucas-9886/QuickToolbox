@@ -1,11 +1,12 @@
 //! 高级截屏插件后端
 //!
-//! - 原生 GDI 抓取虚拟桌面并按显示器裁切成 PNG（物理像素，支持 HiDPI / 多屏）
+//! - 原生 GDI 抓取虚拟桌面并按显示器裁切（RGB 物理像素，支持 HiDPI / 多屏）
+//! - 冻结帧用「快速 PNG（fdeflate Fast + Up 滤波）」编码驻留内存，由 `qtshot` 协议直接回传
+//!   （编码远快于默认 PNG，体积又远小于未压缩位图，避免落盘与传输解码瓶颈）
 //! - 枚举顶层窗口，供前端做「指向窗口单击即选中」的智能窗口识别
 //! - 为每个显示器创建一个全屏覆盖层窗口（`shot-overlay-<idx>`），前端加载冻结截图并完成框选 / 标注
 //! - 延时截屏倒计时小窗（`shot-countdown-<秒>`）
-//! - 复制到剪贴板 / 另存为 PNG / 钉在桌面 / 打开保存目录
-//! - 自定义 `qtshot` 协议向前端高效提供 PNG 字节（避免大图 base64 传输）
+//! - 复制到剪贴板 / 另存为 PNG / 钉在桌面（1:1 原始显示尺寸）/ 打开保存目录
 //! - 提供 `start_capture` 给全局快捷键、托盘菜单与前端工作台调用
 
 use crate::store::{new_id, PinEntry};
@@ -26,7 +27,8 @@ use tauri::{
 /// 当前一次截屏会话（同一时间只允许一个）
 struct ShotSession {
     token: String,
-    dir: PathBuf,
+    /// 各显示器的冻结帧（快速 PNG 字节），会话期间常驻内存，避免读写临时文件
+    frames: Vec<Vec<u8>>,
     mode: String,
     cursor_monitor: usize,
     monitors: Vec<ShotMonitor>,
@@ -83,16 +85,11 @@ static CAPTURING: AtomicBool = AtomicBool::new(false);
 static COUNTDOWN_CANCEL: AtomicBool = AtomicBool::new(false);
 static SHOT_SEQ: Mutex<u64> = Mutex::new(0);
 
-const SHOT_TEMP_ROOT: &str = "quicktoolbox-shot";
 const COUNTDOWN_PREFIX: &str = "shot-countdown-";
 const OVERLAY_PREFIX: &str = "shot-overlay-";
 
 fn overlay_label(index: usize) -> String {
     format!("{OVERLAY_PREFIX}{index}")
-}
-
-fn temp_root() -> PathBuf {
-    std::env::temp_dir().join(SHOT_TEMP_ROOT)
 }
 
 fn next_token() -> String {
@@ -114,26 +111,25 @@ pub fn protocol_response(
 ) -> tauri::http::Response<Cow<'static, [u8]>> {
     use tauri::http::{header, Response, StatusCode};
     let path = request.uri().path().trim_start_matches('/');
-    let mut target: Option<PathBuf> = None;
+    let mut frame: Option<Vec<u8>> = None;
     let parts: Vec<&str> = path.split('/').collect();
     if parts.len() == 2 {
         let (token, file) = (parts[0], parts[1]);
-        let safe = !file.is_empty()
-            && file
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-');
-        if safe {
+        let index = file
+            .strip_prefix("mon")
+            .and_then(|rest| rest.strip_suffix(".png"))
+            .and_then(|n| n.parse::<usize>().ok());
+        if let Some(index) = index {
             if let Ok(guard) = SESSION.lock() {
                 if let Some(s) = guard.as_ref() {
                     if s.token == token {
-                        target = Some(s.dir.join(file));
+                        frame = s.frames.get(index).cloned();
                     }
                 }
             }
         }
     }
-    let bytes = target.and_then(|p| std::fs::read(p).ok());
-    match bytes {
+    match frame {
         Some(b) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "image/png")
@@ -277,6 +273,15 @@ mod native {
             }
             let full = image::RgbaImage::from_raw(vw as u32, vh as u32, buf)
                 .ok_or_else(|| "屏幕位图尺寸异常".to_string())?;
+            // 单屏（或整块虚拟桌面正好由一块屏覆盖）时直接复用，省掉一次 33MB 级拷贝
+            if monitors.len() == 1 {
+                let m = &monitors[0];
+                let ox = (m.x - vx).max(0) as u32;
+                let oy = (m.y - vy).max(0) as u32;
+                if ox == 0 && oy == 0 && m.width == vw as u32 && m.height == vh as u32 {
+                    return Ok(vec![full]);
+                }
+            }
             let mut out = Vec::with_capacity(monitors.len());
             for m in monitors {
                 let ox = (m.x - vx).max(0) as u32;
@@ -483,9 +488,10 @@ fn load_monitors(app: &AppHandle) -> Result<(Vec<ShotMonitor>, usize), String> {
 fn create_overlay_windows(app: &AppHandle, monitors: &[ShotMonitor]) {
     for m in monitors {
         let label = overlay_label(m.index);
+        let scale = m.scale.max(1.0);
         let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
             .title("QuickToolbox · 截屏")
-            .inner_size(800.0, 600.0)
+            .inner_size(m.width as f64 / scale, m.height as f64 / scale)
             .decorations(false)
             .transparent(false)
             .resizable(false)
@@ -554,9 +560,9 @@ pub fn start_capture(app: AppHandle, mode: &str, delay_ms: u64) {
     COUNTDOWN_CANCEL.store(false, Ordering::SeqCst);
     let mode = if mode == "full" { "full" } else { "region" }.to_string();
     std::thread::spawn(move || {
-        // 0) 清理上一次会话残留的临时目录（不能走 cleanup_session：那里会把
+        // 0) 清理上一次会话的内存缓存（不能走 cleanup_session：那里会把
         //    CAPTURING 复位成 false，导致本次抓屏刚开始就丢失「正在截屏」标记）
-        clear_session_dir();
+        clear_session_cache();
 
         // 1) 延时倒计时
         if delay_ms > 0 {
@@ -602,7 +608,8 @@ pub fn start_capture(app: AppHandle, mode: &str, delay_ms: u64) {
             if w.is_visible().unwrap_or(false) {
                 let _ = w.hide();
                 crate::schedule_release_main(&app);
-                std::thread::sleep(Duration::from_millis(190));
+                // 隐藏后留一帧多一点给 DWM 完成合成，避免残影进入截图
+                std::thread::sleep(Duration::from_millis(90));
             }
         }
 
@@ -626,28 +633,28 @@ pub fn start_capture(app: AppHandle, mode: &str, delay_ms: u64) {
                 return;
             }
         };
-        let root = temp_root();
-        let _ = std::fs::create_dir_all(&root);
         let token = next_token();
-        let dir = root.join(&token);
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            eprintln!("[QuickToolbox] 创建截屏临时目录失败: {e}");
-            CAPTURING.store(false, Ordering::SeqCst);
-            return;
-        }
-        for (m, img) in monitors.iter().zip(images.iter()) {
-            let path = dir.join(format!("mon{}.png", m.index));
-            if let Err(e) = img.save_with_format(&path, image::ImageFormat::Png) {
-                eprintln!("[QuickToolbox] 保存截屏缓存失败: {e}");
+        // 冻结帧用快速 PNG 编码后驻留内存：比默认 PNG 编码快约 4 倍，体积又比 BMP 小，
+        // 会话结束（覆盖层关闭）即随 SESSION 一起释放，不再占用 C 盘 TEMP。
+        let mut frames = Vec::with_capacity(images.len());
+        for img in images.iter() {
+            match encode_fast_png(img) {
+                Ok(bytes) => frames.push(bytes),
+                Err(e) => {
+                    eprintln!("[QuickToolbox] 截屏缓存失败: {e}");
+                    CAPTURING.store(false, Ordering::SeqCst);
+                    return;
+                }
             }
         }
+        drop(images);
         let windows = native::enum_windows();
 
         {
             let mut guard = SESSION.lock().unwrap();
             *guard = Some(ShotSession {
                 token,
-                dir,
+                frames,
                 mode,
                 cursor_monitor: cursor_idx,
                 monitors: monitors.clone(),
@@ -676,14 +683,21 @@ fn close_overlay_windows(app: &AppHandle) {
     }
 }
 
-fn clear_session_dir() {
-    let old_dir = {
-        let mut guard = SESSION.lock().unwrap();
-        guard.take().map(|s| s.dir)
-    };
-    if let Some(d) = old_dir {
-        let _ = std::fs::remove_dir_all(&d);
-    }
+fn encode_fast_png(img: &image::RgbaImage) -> Result<Vec<u8>, String> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::ImageEncoder;
+    let (w, h) = img.dimensions();
+    let mut out = Vec::with_capacity((w as usize * h as usize) / 3 + 64);
+    // 固定 Up 滤波避免逐行自适应筛选的开销；fdeflate 快速压缩兼顾体积与速度
+    PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Up)
+        .write_image(img.as_raw(), w, h, image::ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+fn clear_session_cache() {
+    let mut guard = SESSION.lock().unwrap();
+    guard.take();
 }
 
 /// 清理会话：close_windows=true 时同时关闭所有覆盖层 / 倒计时窗口
@@ -691,7 +705,7 @@ pub fn cleanup_session(app: &AppHandle, close_windows: bool) {
     if close_windows {
         close_overlay_windows(app);
     }
-    clear_session_dir();
+    clear_session_cache();
     CAPTURING.store(false, Ordering::SeqCst);
 }
 
@@ -847,17 +861,29 @@ fn timestamp_name() -> String {
     }
 }
 
-fn decode_png(png_base64: &str) -> Result<(Vec<u8>, image::RgbaImage), String> {
+fn decode_png_bytes(png_base64: &str) -> Result<Vec<u8>, String> {
     let raw = if let Some(pos) = png_base64.find("base64,") {
         &png_base64[pos + 7..]
     } else {
         png_base64
     };
-    let bytes = B64.decode(raw.trim()).map_err(|e| format!("截图数据解码失败：{e}"))?;
-    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-        .map_err(|e| format!("截图图片解析失败：{e}"))?
-        .to_rgba8();
-    Ok((bytes, img))
+    B64.decode(raw.trim()).map_err(|e| format!("截图数据解码失败：{e}"))
+}
+
+/// 从 PNG 头部（IHDR）直接读取宽高，避免为拿尺寸而解码整张 4K 图。
+fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+    let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+fn decode_png_rgba(bytes: &[u8]) -> Result<image::RgbaImage, String> {
+    image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        .map_err(|e| format!("截图图片解析失败：{e}"))
+        .map(|img| img.to_rgba8())
 }
 
 #[tauri::command]
@@ -867,9 +893,10 @@ pub async fn screenshot_action(
     action: String,
     png_base64: String,
 ) -> Result<ShotActionResult, String> {
-    let (bytes, rgba) = decode_png(&png_base64)?;
+    let bytes = decode_png_bytes(&png_base64)?;
     match action.as_str() {
         "copy" => {
+            let rgba = decode_png_rgba(&bytes)?;
             {
                 let mut cb = Clipboard::new().map_err(|e| format!("无法访问剪贴板：{e}"))?;
                 let (w, h) = rgba.dimensions();
@@ -887,15 +914,13 @@ pub async fn screenshot_action(
             })
         }
         "pin" => {
-            let id = crate::clipboard::insert_image_history(&app, &state, &rgba, &bytes)?;
-            let (w, h) = rgba.dimensions();
-            // 默认便签尺寸：按比例装进 420×340 逻辑像素，小图不放大
-            let scale = (420.0 / w as f64)
-                .min(340.0 / h as f64)
-                .min(1.0)
-                .max(0.1);
-            let width = ((w as f64 * scale).round() as u32).max(220);
-            let height = ((h as f64 * scale).round() as u32).max(140);
+            // 仅从 PNG 头读宽高：不解码整图、不反复压缩，置顶窗按截屏原显示尺寸 1:1 创建
+            let (pw, ph) = match png_dimensions(&bytes) {
+                Some(d) => d,
+                None => decode_png_rgba(&bytes)?.dimensions(),
+            };
+            let id = crate::clipboard::insert_png_history(&app, &state, pw, ph, &bytes, None)?;
+            let (width, height) = crate::clipboard::fit_image_pin_size(&app, pw, ph);
             let entry = {
                 let mut store = state.store.lock().unwrap();
                 let entry = PinEntry {

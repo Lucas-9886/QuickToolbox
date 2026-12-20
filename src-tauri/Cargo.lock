@@ -2879,7 +2879,7 @@ checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
 
 [[package]]
 name = "quick-toolbox"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "arboard",
  "axum",

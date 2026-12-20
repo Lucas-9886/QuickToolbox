@@ -106,17 +106,18 @@ fn record_text(app: &AppHandle, text: String) {
     let _ = app.emit("clipboard-changed", ());
 }
 
-/// 截屏插件用：把一张已经编码好的 PNG 写入剪贴板历史（图片条目），并更新去重哈希。
-/// 返回新条目的 id。调用方负责设置系统剪贴板（若需要）或创建置顶窗。
-pub fn insert_image_history(
+/// 把一张已经编码好的 PNG 写入剪贴板历史（图片条目）。
+/// `dedupe_hash` 为 Some 时同步写入系统剪贴板去重哈希（调用方已把同一张图设置到剪贴板）；
+/// 仅置顶、不改系统剪贴板时传 None，避免干扰剪贴板监听线程的去重判断。
+pub fn insert_png_history(
     app: &AppHandle,
     state: &AppState,
-    rgba: &image::RgbaImage,
+    width: u32,
+    height: u32,
     png_bytes: &[u8],
+    dedupe_hash: Option<u64>,
 ) -> Result<String, String> {
-    let bytes = rgba.as_raw();
-    let h = hash_bytes(bytes);
-    {
+    if let Some(h) = dedupe_hash {
         *state.last_image_hash.lock().unwrap() = Some(h);
         *state.last_text_hash.lock().unwrap() = None;
     }
@@ -125,13 +126,12 @@ pub fn insert_image_history(
     let mut store = state.store.lock().unwrap();
     let path = store.images_dir().join(&file_name);
     std::fs::write(&path, png_bytes).map_err(|e| e.to_string())?;
-    let (w, hgt) = rgba.dimensions();
     let item = ClipItem {
         id: id.clone(),
         kind: "image".to_string(),
         text: String::new(),
         image_path: Some(file_name),
-        preview: format!("图片 {w}×{hgt}"),
+        preview: format!("图片 {width}×{height}"),
         created_at: now_ms(),
         pinned: false,
         chars: 0,
@@ -146,6 +146,48 @@ pub fn insert_image_history(
     drop(store);
     let _ = app.emit("clipboard-changed", ());
     Ok(id)
+}
+
+/// 截屏插件用：把已经解码的 RGBA 图片写入剪贴板历史，并更新去重哈希。
+pub fn insert_image_history(
+    app: &AppHandle,
+    state: &AppState,
+    rgba: &image::RgbaImage,
+    png_bytes: &[u8],
+) -> Result<String, String> {
+    let h = hash_bytes(rgba.as_raw());
+    let (w, hgt) = rgba.dimensions();
+    insert_png_history(app, state, w, hgt, png_bytes, Some(h))
+}
+
+/// 主屏缩放比与逻辑可用尺寸（用于把图片物理像素换算成屏幕上的原始显示尺寸）。
+fn pin_monitor_box(app: &AppHandle) -> (f64, f64, f64) {
+    let (s, mw, mh) = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| {
+            let s = m.scale_factor().max(1.0);
+            (s, m.size().width as f64 / s, m.size().height as f64 / s)
+        })
+        .unwrap_or((1.0, 1920.0, 1080.0));
+    (s.max(1.0), mw, mh)
+}
+
+fn fit_image_pin_size_in(scale: f64, max_w: f64, max_h: f64, pixel_w: u32, pixel_h: u32) -> (u32, u32) {
+    let lw = (pixel_w.max(1) as f64 / scale).ceil();
+    let lh = (pixel_h.max(1) as f64 / scale).ceil();
+    let k = (max_w / lw).min(max_h / lh).min(1.0);
+    let w = (lw * k).ceil().max(16.0) as u32;
+    let h = (lh * k).ceil().max(16.0) as u32;
+    (w, h)
+}
+
+/// 图片置顶窗的初始逻辑尺寸：按主屏缩放比换算成屏幕上的原始显示尺寸（截了多大就多大），
+/// 超过主屏时等比缩小到屏内，保证窗口不越出屏幕。
+pub fn fit_image_pin_size(app: &AppHandle, pixel_w: u32, pixel_h: u32) -> (u32, u32) {
+    let (s, max_w, max_h) = pin_monitor_box(app);
+    fit_image_pin_size_in(s, max_w, max_h, pixel_w, pixel_h)
 }
 
 fn record_image(app: &AppHandle, img: ImageData) {
@@ -220,13 +262,29 @@ pub fn create_pin_window(app: &AppHandle, entry: &PinEntry) -> Result<(), String
         let _ = w.set_focus();
         return Ok(());
     }
+    // 图片置顶窗要求 1:1 纯图展示：不设 220×140 最小尺寸下限，窗口可精确等于小图尺寸；
+    // 文字便签仍保留便于阅读的最小尺寸。
+    let is_image = app
+        .try_state::<AppState>()
+        .map(|st| {
+            let store = st.store.lock().unwrap();
+            store
+                .data
+                .clipboard
+                .iter()
+                .any(|it| it.id == entry.item_id && it.kind == "image")
+        })
+        .unwrap_or(false);
+    let (min_w, min_h) = if is_image { (16.0, 16.0) } else { (220.0, 140.0) };
+    let w0 = (entry.width as f64).max(min_w);
+    let h0 = (entry.height as f64).max(min_h);
     // 便签窗与主面板加载同一份前端；不通过 URL 查询串传参（避免路径解析问题），
     // 前端直接根据窗口 label（"pin-<pinId>"）识别自己是哪个置顶便签。
     let url = WebviewUrl::App("index.html".into());
     let win = WebviewWindowBuilder::new(app, &label, url)
         .title("QuickToolbox · 置顶")
-        .inner_size(entry.width as f64, entry.height as f64)
-        .min_inner_size(220.0, 140.0)
+        .inner_size(w0, h0)
+        .min_inner_size(min_w, min_h)
         .decorations(false)
         .transparent(true)
         .skip_taskbar(true)
@@ -242,10 +300,7 @@ pub fn create_pin_window(app: &AppHandle, entry: &PinEntry) -> Result<(), String
         .map(|m| m.scale_factor())
         .unwrap_or(1.0)
         .max(1.0);
-    let _ = win.set_size(LogicalSize::new(
-        entry.width.max(220) as f64,
-        entry.height.max(140) as f64,
-    ));
+    let _ = win.set_size(LogicalSize::new(w0, h0));
     match (entry.x, entry.y) {
         (Some(x), Some(y)) => {
             let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
@@ -269,13 +324,46 @@ pub fn create_pin_window(app: &AppHandle, entry: &PinEntry) -> Result<(), String
     Ok(())
 }
 
-/// 启动时恢复上次未关闭的置顶便签窗
+/// 启动时恢复上次未关闭的置顶便签窗；旧版本留下的图片置顶窗（默认小尺寸）
+/// 自动迁移为 1:1 原始显示尺寸。
 pub fn restore_pins(app: &AppHandle) {
-    let pins: Vec<PinEntry> = {
-        let state = app.state::<AppState>();
+    let state = app.state::<AppState>();
+    let (mon_scale, max_w, max_h) = pin_monitor_box(app);
+    let (pins, migrated) = {
         let store = state.store.lock().unwrap();
-        store.data.pins.clone()
+        let dir = store.images_dir();
+        let mut pins = store.data.pins.clone();
+        let mut migrated = false;
+        for p in pins.iter_mut() {
+            // 仅迁移旧默认尺寸区间（≤420×340），保留用户手动放大后的尺寸
+            if p.width > 420 || p.height > 340 {
+                continue;
+            }
+            let Some(file) = store
+                .data
+                .clipboard
+                .iter()
+                .find(|it| it.id == p.item_id && it.kind == "image")
+                .and_then(|it| it.image_path.clone())
+            else {
+                continue;
+            };
+            if let Ok((w, h)) = image::image_dimensions(dir.join(file)) {
+                let (lw, lh) = fit_image_pin_size_in(mon_scale, max_w, max_h, w, h);
+                if lw != p.width || lh != p.height {
+                    p.width = lw;
+                    p.height = lh;
+                    migrated = true;
+                }
+            }
+        }
+        (pins, migrated)
     };
+    if migrated {
+        let mut store = state.store.lock().unwrap();
+        store.data.pins = pins.clone();
+        let _ = store.save();
+    }
     for p in pins {
         let _ = create_pin_window(app, &p);
     }
@@ -447,18 +535,35 @@ pub async fn clipboard_pin_to_desktop(app: AppHandle, state: State<'_, AppState>
         return Ok(p);
     }
 
+    let (mon_scale, max_w, max_h) = pin_monitor_box(&app);
     let entry = {
         let mut store = state.store.lock().unwrap();
-        if !store.data.clipboard.iter().any(|i| i.id == id) {
-            return Err("条目不存在".to_string());
-        }
+        let (is_image, image_file) = store
+            .data
+            .clipboard
+            .iter()
+            .find(|i| i.id == id)
+            .map(|i| (i.kind == "image", i.image_path.clone()))
+            .ok_or("条目不存在")?;
+        let (width, height) = if is_image {
+            let dir = store.images_dir();
+            match image_file
+                .as_ref()
+                .and_then(|f| image::image_dimensions(dir.join(f)).ok())
+            {
+                Some((w, h)) => fit_image_pin_size_in(mon_scale, max_w, max_h, w, h),
+                None => (360, 260),
+            }
+        } else {
+            (360, 260)
+        };
         let entry = PinEntry {
             id: new_id(),
             item_id: id,
             x: None,
             y: None,
-            width: 360,
-            height: 260,
+            width,
+            height,
             always_on_top: true,
         };
         store.data.pins.push(entry.clone());
@@ -503,4 +608,26 @@ pub async fn pin_set_always_on_top(app: AppHandle, state: State<'_, AppState>, p
         let _ = w.set_always_on_top(value);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_image_pin_size_in;
+
+    #[test]
+    fn image_pin_size_matches_original_screen_size() {
+        // 200% 缩放：1000×600 物理像素 → 500×300 逻辑像素（与原选区在屏幕上逐像素同大）
+        assert_eq!(fit_image_pin_size_in(2.0, 1920.0, 1080.0, 1000, 600), (500, 300));
+        // 100% 缩放保持原始像素尺寸
+        assert_eq!(fit_image_pin_size_in(1.0, 1920.0, 1080.0, 800, 600), (800, 600));
+        // 非整数缩放比向上取整，避免窗口比图片小 1px 导致初始 fit 被缩小
+        assert_eq!(fit_image_pin_size_in(1.25, 1920.0, 1080.0, 500, 300), (400, 240));
+        // 超过主屏的图片等比缩进屏内（保持宽高比，不越界）
+        let (w, h) = fit_image_pin_size_in(2.0, 1920.0, 1080.0, 7680, 4320);
+        assert_eq!((w, h), (1920, 1080));
+        let (w, h) = fit_image_pin_size_in(1.0, 1000.0, 500.0, 2000, 500);
+        assert_eq!((w, h), (1000, 250));
+        // 极小图保底 16×16，避免 0 尺寸窗口
+        assert_eq!(fit_image_pin_size_in(2.0, 1920.0, 1080.0, 10, 10), (16, 16));
+    }
 }

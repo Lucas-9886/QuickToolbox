@@ -36,10 +36,16 @@ const RESIZE_HANDLES: { dir: ResizeDir; cls: string }[] = [
 ];
 
 const item = computed(() => data.value?.item ?? null);
+const isImage = computed(() => item.value?.kind === "image");
 const timeStr = computed(() => (item.value ? formatTime(item.value.createdAt) : ""));
+// 记录图片加载时的显示器缩放比；图片像素 ÷ dpr 得到逻辑尺寸，
+// 这样查看器里的 100% 就是「截屏原显示大小」，也与后端创建的 1:1 窗口完全吻合。
+const pixelDpr = ref(1);
 const pinTitle = computed(() => {
   if (item.value?.kind === "image") {
-    return imgSize.value ? `图片 · ${imgSize.value.w} × ${imgSize.value.h}` : "图片";
+    return imgSize.value
+      ? `图片 · ${Math.round(imgSize.value.w * pixelDpr.value)} × ${Math.round(imgSize.value.h * pixelDpr.value)}`
+      : "图片";
   }
   return `剪贴板置顶 · ${timeStr.value}`;
 });
@@ -56,8 +62,12 @@ const imgStyle = computed(() => {
 
 function onImgLoad(e: Event) {
   const img = e.target as HTMLImageElement;
-  const m = { w: img.naturalWidth || img.width, h: img.naturalHeight || img.height };
-  if (m.w > 0 && m.h > 0) imgSize.value = m;
+  const nw = img.naturalWidth || img.width;
+  const nh = img.naturalHeight || img.height;
+  if (nw > 0 && nh > 0) {
+    pixelDpr.value = window.devicePixelRatio || 1;
+    imgSize.value = { w: nw / pixelDpr.value, h: nh / pixelDpr.value };
+  }
 }
 
 function onImgError() {
@@ -186,8 +196,8 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="pin-shell" :class="{ floating: top, 'pin-image-shell': item?.kind === 'image' }">
-    <header class="pin-head" data-tauri-drag-region>
+  <div class="pin-shell" :class="{ floating: top, 'image-only': isImage && !imgError, 'pin-loading': !item && !error }">
+    <header v-if="item && item.kind === 'text'" class="pin-head" data-tauri-drag-region>
       <span class="pin-dot" :class="{ on: top }" />
       <span class="pin-title" data-tauri-drag-region>{{ pinTitle }}</span>
       <div class="pin-actions" @pointerdown.stop>
@@ -202,6 +212,19 @@ function onKeydown(e: KeyboardEvent) {
         </button>
       </div>
     </header>
+
+    <!-- 图片置顶：默认只显示图片本身；悬停才浮出轻量控制，不占画布空间 -->
+    <div v-if="isImage && !imgError" class="pin-image-actions" @pointerdown.stop>
+      <button class="icon-btn" :class="{ on: top }" title="总在最前" @click="toggleTop">
+        <Icon name="top" :size="13" />
+      </button>
+      <button class="icon-btn" title="复制图片" @click="copy">
+        <Icon :name="copied ? 'check' : 'copy'" :size="13" />
+      </button>
+      <button class="icon-btn" title="取消置顶" @click="close">
+        <Icon name="close" :size="13" />
+      </button>
+    </div>
 
     <div v-if="item && item.kind === 'text'" class="pin-body">
       <pre class="pin-text">{{ item.text }}</pre>
@@ -270,8 +293,8 @@ function onKeydown(e: KeyboardEvent) {
       </div>
     </div>
 
-    <div v-else class="pin-body">
-      <div class="pin-empty">{{ error || (item?.kind === "image" && imgError ? "图片加载失败" : "原条目已删除") }}</div>
+    <div v-else-if="error || imgError || (item && item.kind !== 'image')" class="pin-body">
+      <div class="pin-empty">{{ error || (imgError ? "图片加载失败" : "原条目已删除") }}</div>
     </div>
 
     <!-- 自绘 8 向窗口缩放把手（无边框窗口原生边缘不可拖） -->

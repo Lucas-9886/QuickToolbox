@@ -1,6 +1,6 @@
 [package]
 name = "quick-toolbox"
-version = "0.6.0"
+version = "0.6.1"
 description = "QuickToolbox — 本地优先的轻量效率工具箱（剪贴板 / 备忘录 / 翻译 / 高级截屏 / 局域网快传 / 计算器 / 时间戳 / 编解码 / JSON / 密码）"
 authors = ["QuickToolbox"]
 edition = "2021"
