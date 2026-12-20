@@ -145,6 +145,14 @@ export interface PendingPair {
   createdAt: number;
 }
 
+export interface RelayRoom {
+  roomId: string;
+  shareUrl: string;
+  qrSvg: string;
+  expiresAt: number;
+  createdAt: number;
+}
+
 export interface QuickshareStatus {
   running: boolean;
   enabled: boolean;
@@ -162,4 +170,9 @@ export interface QuickshareStatus {
   computerName: string;
   maxFileMb: number;
   filesDir: string;
+  /** 已配置的远程中转站地址（空串表示未配置） */
+  relayUrl: string;
+  relayKeySet: boolean;
+  relayRoom: RelayRoom | null;
+  relayError: string;
 }

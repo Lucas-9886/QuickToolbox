@@ -2,7 +2,7 @@
 
 > 目标：做一个**本地优先、AI 原生可扩展的桌面小工具框架**——主框架负责启动器外壳，工具以插件形式接入。
 > 内置 4 个核心插件：剪贴板（置顶到桌面、图片灯箱）、备忘录、翻译（国内免费源优先）、高级截屏（框选标注 / 智能选窗 / 放大镜取色 / 钉桌面）；
-> 以及计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具和 1 个局域网互联插件「快传（QuickShare）」（通过插件市场按需加入主菜单）。除翻译外全部无需互联网；快传只在本机局域网内通信。
+> 以及计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具和 1 个互联插件「快传（QuickShare）」（通过插件市场按需加入主菜单）。除翻译外全部无需互联网；快传默认只在本机局域网内通信，也可主动配置自建的远程中转站（Cloudflare Worker + R2 模板见 `relay/`）支持手机移动网络收发。
 
 ## 1. 总览
 
@@ -29,7 +29,7 @@
 │   ├─ notes.rs       命令：notes_list / note_create / note_update / note_delete …      │
 │   ├─ translate.rs   命令：translate / translate_history_list / translate_history_clear│
 │   ├─ screenshot.rs  协议 qtshot:// · GDI 抓屏 · EnumWindows 窗口枚举 · 覆盖层/倒计时 · 动作│
-│   ├─ quickshare/    内嵌 axum 0.8 LAN HTTP（/api/v1）· 一次性二维码/配对码 · 设备令牌哈希 · 流式上传 · 协议 qtfile:// · 18 个命令│
+│   ├─ quickshare/    内嵌 axum 0.8 LAN HTTP（/api/v1）· 一次性二维码/配对码 · 设备令牌哈希 · 流式上传 · 远程中转（relay.rs）· 协议 qtfile:// · 22 个命令│
 │   └─ store.rs       Mutex<Store>，data.json 原子写，images/<id>.png，QuickShare/files/<id>.<ext>│
 │                                                                                     │
 └──────────────────────────── IPC：invoke(command) / emit(event) ───────────────────────┘
@@ -54,7 +54,7 @@
 │  plugins/clipboard/ClipboardView.vue 剪贴板：键盘优先列表 · 文本全文预览 · 图片灯箱      │
 │  plugins/registry.ts 唯一插件清单：PluginMeta{id,name,tagline,description,icon,accent,   │
 │                     group,view,stat?} + GROUP_ORDER/GROUP_META/DEFAULT_FAVORITES       │
-│  components/ScreenshotOverlay.vue   双 canvas 覆盖层编辑器（框选 / 窗口识别 / 标注 / 放大镜 / 导出）│
+│  components/ScreenshotOverlay.vue   静态 base canvas + DOM 蒙版/选框/手柄 + 选区局部标注画布（框选 / 窗口识别 / 标注 / 放大镜 / 导出）│
 │  components/ScreenshotCountdown.vue 延时倒计时小窗（SVG 环 + 取消）                     │
 │  views/MarketView.vue  插件市场（爱心收藏、恢复默认、打开）                             │
 │  components/SettingsModal.vue  快捷键录制器 / 预设 chips / 启动与性能 / 翻译引擎配置     │
@@ -131,7 +131,9 @@
       { "id": "…", "direction": "out", "kind": "link", "title": "…", "text": "…", "url": "https://…",
         "fileName": "", "filePath": null, "mime": "", "size": 0, "sourceDeviceId": "", "sourceName": "PC",
         "createdAt": 0, "read": true, "pinned": false }
-    ]
+    ],
+    "relayUrl": "",                        // 远程中转站地址（空串表示未配置，如 https://qt-relay.example.com）
+    "relayKey": ""                         // 远程中转站访问密钥（可选，只在本机保存，不返回前端）
   }
 }
 ```
@@ -193,8 +195,11 @@
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
-| `quickshare_status` | – | `ShareStatus` | 运行状态、端口、局域网地址、配对链接 `pairUrl`、配对码与过期时间、二维码 SVG、未读数、待确认配对、保存目录等 |
-| `quickshare_set_enabled` | `enabled: boolean` | `ShareStatus` | 开启（绑定端口并启动 axum 服务，持久化 `enabled=true`）/ 停止（关闭监听并持久化 `false`） |
+| `quickshare_status` | – | `ShareStatus` | 运行状态、端口、局域网地址、配对链接 `pairUrl`、配对码与过期时间、二维码 SVG、未读数、待确认配对、保存目录，以及远程中转配置 `relayUrl / relayKeySet`、当前房间 `relayRoom`（`roomId / shareUrl / qrSvg / expiresAt / createdAt`）和 `relayError` |
+| `quickshare_set_enabled` | `enabled: boolean` | `ShareStatus` | 开启（绑定端口并启动 axum 服务与远程中转轮询任务，持久化 `enabled=true`）/ 停止（关闭监听、删除远端中转房间并持久化 `false`） |
+| `quickshare_set_relay` | `url, key?, clearKey?` | `ShareStatus` | 校验并规范化中转站地址（只接受 http/https，去末尾斜杠与查询/片段）；`key` 为空或 `clearKey=true` 时清除密钥；更换地址会清空当前房间并异步删除远端旧房间；密钥只落 `data.json`，不回传前端 |
+| `quickshare_create_relay_room` | – | `ShareStatus` | 调用中转站 `POST /api/v1/rooms` 创建 24h 房间，拼装 `shareUrl = {url}/r/{roomId}#{uploadToken}`，生成二维码 SVG，替换当前房间并异步删除旧房间 |
+| `quickshare_drop_relay_room` | – | `ShareStatus` | 停用远程收件：清空本地房间并异步 `DELETE /api/v1/rooms/{roomId}` |
 | `quickshare_pair_decision` | `requestId, approve` | `ShareStatus` | 允许（生成设备令牌并只存哈希）/ 拒绝待确认请求 |
 | `quickshare_inbox` / `quickshare_outbox` / `quickshare_devices` | – | 列表 | 收件箱、发件箱、已配对设备 |
 | `quickshare_mark_read` | `id?: string \| null` | – | 单条或全部已读 |
@@ -221,7 +226,24 @@
 
 - 配对状态保存在内存 `Service`（`Mutex<Inner>`）：二维码令牌（120s、一次性）、6 位配对码（120s 轮换）、待确认请求（最多 5 个并发，180s 过期）、失败尝试时间戳（60s 窗口 8 次）。服务停止/重启时清空配对凭据与失败计数，但保留已配对设备。
 - 令牌：`rand` 生成 64 位十六进制随机串，仅配对成功时返回给手机；电脑端只存 `sha256_hex(token)`，鉴权用常量时间比较；文件下载时的 `?token=` 仅为兼容手机 `<img>` / 下载链接（不开放 CORS）。
-- 事件：`quickshare-changed`（配对/设备/收发件箱/服务状态变化）与 `quickshare-incoming`（新收件，载荷为 `ShareItem`）；主窗口不可见时 `notify_incoming` 调用 `crate::navigate(app, "quickshare")` 自动呼出。
+- 事件：`quickshare-changed`（配对/设备/收发件箱/服务/远程中转状态变化）与 `quickshare-incoming`（新收件，载荷为 `ShareItem`）；主窗口不可见时 `notify_incoming` 调用 `crate::navigate(app, "quickshare")` 自动呼出。
+
+**远程中转（`relay/` Worker / dev-server + `quickshare/relay.rs`）**
+
+| 方向 | 端点 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| PC → 中转站 | `POST /api/v1/rooms` | `Authorization: Bearer <RELAY_KEY>`（若配置） | 建房，body `{ttlHours≤48}`，返回 `roomId / uploadToken / adminToken / expiresAt` |
+| 手机 | `GET /r/{roomId}` | 无（上传凭证在 URL `#` 片段） | 内嵌单文件手机上传页 |
+| 手机 → 中转站 | `POST /api/v1/rooms/{roomId}/items` | `X-Upload-Token` | JSON 链接/文字（≤256 KB），60 秒内重复由客户端收件箱去重 |
+| 手机 → 中转站 | `POST /api/v1/rooms/{roomId}/files?name=&kind=` | `X-Upload-Token` | 流式写 R2（≤50 MB），返回条目元数据（`hasBlob / size / fileName / mime`） |
+| PC 轮询 | `GET /api/v1/rooms/{roomId}/items` | `X-Admin-Token` | 列出未收件条目；过期/不存在返回 `410/404`，凭证错 `401` |
+| PC 下载 | `GET /api/v1/rooms/{roomId}/items/{itemId}/blob` | `X-Admin-Token` | 流式 `.part` 下载，校验 `size` 后重命名入收件箱，随后 `DELETE` 条目与 blob |
+| PC 清理 | `DELETE /api/v1/rooms/{roomId}/items/{id}`、`DELETE /api/v1/rooms/{roomId}` | `X-Admin-Token` | 删除单条或整个房间（刷新 / 停用 / 停止快传） |
+
+- 中转站只保存 token 的 SHA-256 哈希并用常量时间比较；上传凭证与管理凭证独立；`relayKey` 只用于建房。
+- 轮询任务在 `start_server` 时按 `Service.generation` 派生（约 1.2 s/轮，空闲 1.5 s），`stop_server` / 服务退出 / `generation` 变更后自动退出；同一时间只保留一个活跃房间。
+- 收件复用局域网模式路径：文本/链接走 `build_text_item + content_hash + store_incoming_item`；文件/图片下载到 `files_dir/<id>.<ext>` 后写 `ShareItem` 并触发 `quickshare-changed / quickshare-incoming`；远端删除失败不会写坏本地文件；网络类临时错误记录到 `relayError` 并在下一轮重试。
+- 详细部署与安全模型见 [`relay/README.md`](../relay/README.md)。
 
 ### 截屏（`screenshot.rs`）
 | 命令 | 参数 | 返回 | 说明 |
@@ -261,7 +283,7 @@
 9. **开机自启**：`tauri-plugin-autostart`（v2.7）写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值名 `QuickToolbox`，值为当前 exe 带引号路径；设置页读取 `get_autostart_status` 的真实系统状态。
 10. **低内存**：主窗口懒创建 + 隐藏 3.2s 后销毁 WebView2；常驻进程仅托盘与一个 15ms 轮询线程，实测隐藏释放后 WS ≈ 28 MB / Private ≈ 7 MB，首启未开窗 WS ≈ 15 MB / Private ≈ 3.4 MB。
 11. **Aurora Glass 视觉系统（v0.3.1）**：全站样式集中在 `src/styles/global.css`，顶部保留基础组件规则，末尾「Aurora Glass 视觉焕新」段以同优先级后置覆盖提供新皮肤。设计令牌：极光径向渐变 + SVG `feTurbulence` 噪点（`mix-blend-mode: overlay`）、玻璃卡片（渐变表面 + 发丝描边 + 顶部高光 + 深投影）、主题色 `--accent` 由模板内联到卡片（`color-mix` 派生图标底色/边框/辉光）；`@keyframes card-rise` 与 `heart-pop` 提供克制的入场/点亮反馈，并遵循 `prefers-reduced-motion`。侧栏 `.rail-btn` 设 `flex: none` 防止收藏较多时被 flex 压缩；首页 5 个收藏时使用 `.cards.count-5` 一行五列紧凑卡片。
-12. **截屏抓屏用 GDI 而不是 WebView `getDisplayMedia`**：GDI `GetDC(NULL)+BitBlt(CAPTUREBLT)+GetDIBits` 能稳定一次抓取整个虚拟桌面（含硬件加速窗口与多屏），按 `available_monitors` 裁切后在内存中用快速 PNG（fdeflate `Fast` + 固定 `Up` 滤波）编码为冻结帧（单屏时直接复用整张位图，省掉裁剪拷贝）；冻结画面用双 canvas（base 截图 + interactive 标注）承载，坐标统一用画布物理像素，按缓存后的 `getBoundingClientRect` 比例换算指针位置，不依赖 DPI 猜测；标注渲染字号/线宽/马赛克块乘以 `unit() = canvas.width / rect.width`，导出时把标注 `translate(-x,-y)` 重绘到与选区同尺寸的离屏 canvas。
+12. **截屏抓屏用 GDI 而不是 WebView `getDisplayMedia`**：GDI `GetDC(NULL)+BitBlt(CAPTUREBLT)+GetDIBits` 能稳定一次抓取整个虚拟桌面（含硬件加速窗口与多屏），按 `available_monitors` 裁切后在内存中用快速 PNG（fdeflate `Fast` + 固定 `Up` 滤波）编码为冻结帧（单屏时直接复用整张位图，省掉裁剪拷贝）；冻结画面由**静态 base canvas + DOM 交互层 + 选区局部标注画布**承载（v0.7.0）：base canvas 只画冻结帧；悬停窗口高亮、四块选区外暗化蒙版、选区边框与 8 手柄都是 DOM 元素；全屏透明 `.shot-event-layer` 负责指针捕获与光标；`.shot-anno-canvas` 仅覆盖当前选区（物理尺寸 = 选区物理像素，CSS 尺寸 = 选区 CSS 尺寸，无标注时 1×1 隐藏），只在绘制标注时 rAF 重绘并 `translate(-s.x,-s.y)` 对齐。坐标统一用画布物理像素，按缓存后的 `getBoundingClientRect` 比例换算指针位置；标注字号/线宽/马赛克块乘以 `unit() = canvas.width / rect.width`，导出时把标注 `translate(-x,-y)` 重绘到与选区同尺寸的离屏 canvas。
 13. **截屏窗口模型与焦点**：覆盖层先隐藏创建、前端 `Image` 加载 `qtshot` 图片完成并 `drawImage + getImageData(0,0,1,1)` 成功后才调用 `screenshot_overlay_ready` 显示，避免白闪与画布污染静默失败；鼠标所在屏才 `set_focus()`。文字标注在 `pointerup` 后才创建 `<input>` 并聚焦（避免 pointerdown 打开后被同一次点击的焦点切换 blur）；放大镜容器用 `v-show` 常驻 DOM 保证首次指针移动时 canvas ref 可绘制。
 14. **另存为对话框与覆盖层的层级**：`rfd::FileDialog` 不设父窗口时是普通层级窗口，会被 always-on-top 全屏覆盖层挡住；因此把当前覆盖层（鼠标所在屏 `shot-overlay-<idx>`）设为对话框 owner，并另起轻量线程在对话框可见后按所在显示器物理区域居中（`SetWindowPos` 仅移动、不抢焦点不改尺寸）。`screenshot_action` 声明为 `async`，避免阻塞主线程事件循环。
 15. **截屏默认保存目录**：`screen_dir` 优先读取环境变量 `QUICKTOOLBOX_SCREENSHOT_DIR`；Windows 下若存在便携目录 `D:\QuickToolbox` 则保存到 `D:\QuickToolbox\Screenshots`，否则回退 `picture_dir()/QuickToolbox/Screenshots`，方便用户把截图放到空间充足的磁盘。截屏复制与快传复制走 `clipboard::insert_image_history`（写入 `images/<id>.png`、更新去重哈希）；截屏置顶走 `insert_png_history(..., None)`（只写历史、不改系统剪贴板去重哈希，且无需整图解码）。
@@ -271,6 +293,7 @@
 19. **单注册表插件框架（开源版整理）**：`plugins/registry.ts` 一处同时持有元数据、`view` 组件与 `stat` 回调，`ToolPluginId` / `RegisteredPlugin` 由 `PLUGINS` 自动推导；`App.vue` 只保留 HomeView / MarketView 两个框架分支，其余插件用 `<component :is="activePlugin.view" :key="viewKey" v-bind="activeProps">` 动态渲染（`activeProps` 仅向 clipboard / notes / translator 传递可选打开上下文，`viewKey` 在翻译预填时递增以重建视图）。首页徽标统一走 `pluginStat()`，复制与日期工具抽到 `core/actions.ts` / `core/utils.ts`，全局样式按层叠顺序拆为 `base → theme-aurora → screenshot → clipboard-viewer`，主框架不再感知任何具体工具的视图或统计逻辑。
 20. **局域网快传（v0.6.0）**：采用「内嵌 HTTP 服务 + 手机免安装单页网页」而不是让手机安装 App 或经过云端：后端在 Tauri 的 tokio 运行时内用 `axum::serve(...).with_graceful_shutdown` 启动，和桌面应用共享同一份 `Store`（`AppState.quickshare: Service` 管理运行状态/配对凭据/待确认请求），因此收件即落盘并广播事件，无需额外进程或端口转发。手机端是 `include_str!` 进二进制的单文件 `mobile.html`，零外部资源、纯原生 JS 与同样本源的 `/api/v1` 通信（不开放 CORS）。配对安全模型：二维码令牌一次性（120s）+ 6 位配对码需电脑端确认，每设备 64 位随机令牌仅在配对成功时返回给手机、电脑只存 SHA-256 哈希并用常量时间比较；失败尝试 60 秒窗口内限 8 次。上传走 axum `Request::into_body()` 逐帧写盘，边收边校验 50 MB 上限，`.part` 完成后重命名，避免内存峰值与大文件阻塞。图片预览走独立 `qtfile` 自定义协议，只暴露图片条目。默认文件目录优先 `D:\QuickToolbox\QuickShare`（与截屏保存目录同一策略，避免占满 C 盘），可用环境变量覆盖。
 21. **置顶图片窗 1:1 纯图与截屏热路径优化（v0.6.1）**：`fit_image_pin_size` 用主屏 `scale_factor` 把图片物理像素换算成逻辑窗口尺寸（`ceil(px / scale)`，超屏等比缩进屏内），使 200% 屏上 1000×600 截屏对应 500×300 逻辑窗，屏幕上与截屏原区域逐像素同大。`PinView.vue` 以 `naturalWidth / devicePixelRatio` 作为 `imgSize` 传给 `useImageViewer`，因此初始 fit=1 即显示 100%，窗口内只有图片（无标题栏 / 边框 / 画布），控制条与缩放条用绝对定位 + 悬停显示；文字便签保留原标题栏。`restore_pins` 自动把旧 ≤420×340 的图片置顶迁移到 1:1。截屏覆盖层：后端冻结帧内存快速 PNG + 按动作解码（save 不解码、pin 只读 PNG 头）；前端 `pointermove` 与 `redraw` 用 rAF 合并、缓存布局 rect、放大镜用单次 `drawImage` 最近邻放大替代 225 次 `fillRect`、去除路径阴影，鼠标热路径不再逐事件强制同步布局。
+22. **截屏分层渲染与远程中转（v0.7.0）**：v0.6.1 的覆盖层在每次拖动选区时仍重绘整块 4K 透明交互 canvas 并重算边框/手柄/蒙版，实测把合成拖到 ~30 ms/帧；v0.7.0 将其拆为「静态 base canvas（永不参与交互）+ DOM 浮层（悬停窗口 / 四块暗化 / 选区框 / 8 手柄）+ 选区大小的局部标注画布 + 全屏透明事件层」，标签/放大镜改用 `translate3d`，拖动选区与标注绘制实测均 144 fps（空闲 139.6 fps）。远程中转不改变局域网默认路径，而是把「手机 → 中转站 → 电脑轮询下载」封装为可配置的第二传输模式：中转站协议与 QuickToolbox 客户端解耦（任意实现 `relay/README.md` 中 API 的服务都可替换 Cloudflare Worker），客户端轮询任务绑定 `Service.generation` 生命周期，收件复用原有收件箱/存储/通知路径，因此 UI、去重、剪贴板与备忘录联动零重复实现。
 
 ## 7. 插件机制：如何新增一个插件
 
@@ -295,8 +318,8 @@
 ## 8. 质量保障
 
 - `npm run typecheck`：`vue-tsc --noEmit`，`strict` + `noUnusedLocals` + `noUnusedParameters`
-- `cargo test`（`src-tauri`）：18 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析），`quickshare::tests` 5 个（文件名清洗与路径穿越、MIME/图片识别、链接/文字分类与 URL 校验、列表裁剪保留置顶并回收孤儿文件、令牌随机性与常量时间比较），`clipboard::tests` 1 个（图片置顶 1:1 逻辑尺寸与超屏约束）
-- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到默认目录、延时倒计时与 Esc 取消）；**v0.5.0 剪贴板体验**（列表 ↑↓/空格/Enter/Ctrl+1~9/Ctrl+D/Delete/Ctrl+F、文本全文预览、灯箱滚轮指针锚点缩放 89%→168%、拖动边界平移、适应↔1:1、多图切换、置顶图片窗滚轮 41%→77%、放大拖动平移、适应态拖动整窗、8 向把手 746×535→626×445 后自动重适应 32%、重启恢复、双击切换）；**v0.6.0 快传全链路**（PC 端 WebView2 远程调试 + HTTP 安全/上传/下载 + 无头 Chromium 模拟手机 + 一次性配对链接 + 重启自动恢复，详见 `CHANGELOG.md` 0.6.0）；**v0.6.1 置顶与截屏性能**（截屏 500×300 CSS 选区 → 置顶窗 500×300 逻辑 / 1000×600 物理像素 1:1 贴齐无标题栏、hover 控制条、剪贴板图片置顶同样 1:1、矩形标注 + Ctrl+Z、放大镜、Ctrl+C 入历史；冷/热截屏打开 653→362 ms / 447→249 ms）
+- `cargo test`（`src-tauri`）：19 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析），`quickshare::tests` 5 个（文件名清洗与路径穿越、MIME/图片识别、链接/文字分类与 URL 校验、列表裁剪保留置顶并回收孤儿文件、令牌随机性与常量时间比较），`quickshare::relay::tests` 1 个（中转站地址规范化与非法协议/凭据拒绝），`clipboard::tests` 1 个（图片置顶 1:1 逻辑尺寸与超屏约束）
+- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到默认目录、延时倒计时与 Esc 取消）；**v0.5.0 剪贴板体验**（列表 ↑↓/空格/Enter/Ctrl+1~9/Ctrl+D/Delete/Ctrl+F、文本全文预览、灯箱滚轮指针锚点缩放 89%→168%、拖动边界平移、适应↔1:1、多图切换、置顶图片窗滚轮 41%→77%、放大拖动平移、适应态拖动整窗、8 向把手 746×535→626×445 后自动重适应 32%、重启恢复、双击切换）；**v0.6.0 快传全链路**（PC 端 WebView2 远程调试 + HTTP 安全/上传/下载 + 无头 Chromium 模拟手机 + 一次性配对链接 + 重启自动恢复，详见 `CHANGELOG.md` 0.6.0）；**v0.6.1 置顶与截屏性能**（截屏 500×300 CSS 选区 → 置顶窗 500×300 逻辑 / 1000×600 物理像素 1:1 贴齐无标题栏、hover 控制条、剪贴板图片置顶同样 1:1、矩形标注 + Ctrl+Z、放大镜、Ctrl+C 入历史；冷/热截屏打开 653→362 ms / 447→249 ms）；**v0.7.0 截屏分层与远程中转**（框选拖动 31→144 fps；27 项覆盖层回归含 DOM 蒙版/8 手柄/移动缩放/局部标注画布/文字/置顶导出像素采样/Ctrl+C 入历史；远程中转 31 项链路含 2.3 MB 图片逐字节下载、远端条目与 blob 清理、PC 端远程页签 / 刷新换房 / 停用、换房后轮询继续收件、错误密钥提示；无头 Chrome 390×844 手机上传页 8 项含链接发送与文件上传「已送达」）
 - 截屏相关缓存（v0.6.1 起）：冻结帧不再落盘，由 `ShotSession.frames: Vec<Vec<u8>>` 以快速 PNG（fdeflate `Fast` + 固定 `Up` 滤波）常驻内存，经 `qtshot://<token>/mon<idx>.png` 回传；会话结束随 `SESSION` 释放，无 `%TEMP%` 残留。`ShotSession` 只保存 token / frames / monitors / windows / mode / cursor_monitor。
 - 前端无任何第三方 UI / 图标 / 状态库依赖（运行时仅 `vue` + `@tauri-apps/api`）
 - Rust 侧 release 构建开启 `lto`、`codegen-units=1`、`opt-level="s"`、`strip`，减小产物体积

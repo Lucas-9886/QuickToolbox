@@ -87,6 +87,7 @@ const info = ref<ShotOverlayInfo | null>(null);
 const localWindows = ref<LocalWin[]>([]);
 const baseCanvas = ref<HTMLCanvasElement | null>(null);
 const overlayCanvas = ref<HTMLCanvasElement | null>(null);
+const eventLayer = ref<HTMLElement | null>(null);
 const magCanvas = ref<HTMLCanvasElement | null>(null);
 const textInputEl = ref<HTMLInputElement | null>(null);
 const toolbarEl = ref<HTMLElement | null>(null);
@@ -126,13 +127,68 @@ let redrawRaf = 0;
 let moveRaf = 0;
 let pendingMove: PointerEvent | null = null;
 let viewRect: { left: number; top: number; width: number; height: number } | null = null;
+const drafting = ref(false);
 
 const canvasW = computed(() => info.value?.width ?? 1);
 const canvasH = computed(() => info.value?.height ?? 1);
+// 选区 / 悬停窗 / 标注画布的 CSS 坐标（物理像素 ÷ 显示器缩放比）
+const cssK = computed(() => 1 / Math.max(0.01, info.value?.scale || 1));
+const showAnno = computed(() => !!sel.value && (annotations.value.length > 0 || drafting.value));
+const showHandles = computed(
+  () => !!sel.value && ready.value && annotations.value.length === 0 && activeTool.value === "select" && !interacting.value,
+);
+const selCss = computed(() => {
+  const s = sel.value;
+  if (!s) return null;
+  const k = cssK.value;
+  const x = s.x * k;
+  const y = s.y * k;
+  const w = Math.max(1, s.w) * k;
+  const h = Math.max(1, s.h) * k;
+  return {
+    box: { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` },
+    top: { left: "0px", top: "0px", width: "100%", height: `${Math.max(0, y)}px` },
+    bottom: { left: "0px", top: `${y + h}px`, right: "0px", bottom: "0px" },
+    left: { left: "0px", top: `${y}px`, width: `${Math.max(0, x)}px`, height: `${h}px` },
+    right: { left: `${x + w}px`, right: "0px", top: `${y}px`, height: `${h}px` },
+  };
+});
+const hoverWinStyle = computed(() => {
+  const w = hoverWin.value;
+  if (!w) return null;
+  const k = cssK.value;
+  return {
+    left: `${w.x * k}px`,
+    top: `${w.y * k}px`,
+    width: `${Math.max(1, w.width) * k}px`,
+    height: `${Math.max(1, w.height) * k}px`,
+  };
+});
+const annoStyle = computed(() => {
+  const s = sel.value;
+  if (!s) return { display: "none" };
+  const k = cssK.value;
+  return {
+    left: `${s.x * k}px`,
+    top: `${s.y * k}px`,
+    width: `${Math.max(1, s.w) * k}px`,
+    height: `${Math.max(1, s.h) * k}px`,
+  };
+});
+const HANDLE_POSITIONS = [
+  { left: "0%", top: "0%" },
+  { left: "50%", top: "0%" },
+  { left: "100%", top: "0%" },
+  { left: "100%", top: "50%" },
+  { left: "100%", top: "100%" },
+  { left: "50%", top: "100%" },
+  { left: "0%", top: "100%" },
+  { left: "0%", top: "50%" },
+];
 
 function refreshViewRect() {
-  const cv = overlayCanvas.value;
-  const r = cv?.getBoundingClientRect();
+  const el = eventLayer.value;
+  const r = el?.getBoundingClientRect();
   viewRect = r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
   return viewRect;
 }
@@ -140,22 +196,22 @@ function currentRect() {
   return viewRect ?? refreshViewRect();
 }
 function unit(): number {
-  const cv = overlayCanvas.value;
+  const inf = info.value;
   const r = currentRect();
-  if (!cv || !r) return 1;
-  return r.width > 0 ? cv.width / r.width : 1;
+  if (!inf || !r || r.width <= 0) return 1;
+  return inf.width / r.width;
 }
 function cssScaleX(): number {
-  const cv = overlayCanvas.value;
+  const inf = info.value;
   const r = currentRect();
-  if (!cv || !r) return 1;
-  return r.width / cv.width;
+  if (!inf || !r || inf.width <= 0) return 1;
+  return r.width / inf.width;
 }
 function cssScaleY(): number {
-  const cv = overlayCanvas.value;
+  const inf = info.value;
   const r = currentRect();
-  if (!cv || !r) return 1;
-  return r.height / cv.height;
+  if (!inf || !r || inf.height <= 0) return 1;
+  return r.height / inf.height;
 }
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 
@@ -324,27 +380,26 @@ function handlePoints(s: Rect): [number, number][] {
   ];
 }
 
-function drawHandles(ctx: CanvasRenderingContext2D, s: Rect, u: number) {
-  const r = 5 * u;
-  ctx.save();
-  for (const [hx, hy] of handlePoints(s)) {
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "rgba(86, 146, 255, 0.95)";
-    ctx.lineWidth = Math.max(1, 1.6 * u);
-    ctx.beginPath();
-    ctx.roundRect(hx - r, hy - r, r * 2, r * 2, 2.5 * u);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 function scheduleRedraw() {
   if (redrawRaf) return;
   redrawRaf = requestAnimationFrame(() => {
     redrawRaf = 0;
     redraw();
   });
+}
+
+/** 标注画布只覆盖当前选区，避免每次画笔/矩形都让整块 4K 透明图层重新合成 */
+function syncAnnoCanvas() {
+  const cv = overlayCanvas.value;
+  const s = sel.value;
+  if (!cv) return;
+  const need = !!s && (annotations.value.length > 0 || drafting.value);
+  const w = need && s ? Math.max(1, Math.round(s.w)) : 1;
+  const h = need && s ? Math.max(1, Math.round(s.h)) : 1;
+  if (cv.width !== w || cv.height !== h) {
+    cv.width = w;
+    cv.height = h;
+  }
 }
 
 function redraw() {
@@ -354,57 +409,23 @@ function redraw() {
   }
   const cv = overlayCanvas.value;
   if (!cv || !ovCtx) return;
-  refreshViewRect();
+  syncAnnoCanvas();
+  const s = sel.value;
+  if (!s) return;
   const W = cv.width;
   const H = cv.height;
-  const u = unit();
   const ctx = ovCtx;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  const s = sel.value;
-  if (!s) {
-    const hw = hoverWin.value;
-    if (hw) {
-      ctx.save();
-      ctx.fillStyle = "rgba(92,200,255,.10)";
-      ctx.fillRect(hw.x, hw.y, hw.width, hw.height);
-      ctx.strokeStyle = "rgba(140,210,255,.96)";
-      ctx.lineWidth = Math.max(1, 1.7 * u);
-      ctx.strokeRect(hw.x + 1, hw.y + 1, hw.width - 2, hw.height - 2);
-      ctx.restore();
-    }
-    return;
-  }
-  // 选区外暗化
-  const ys = Math.max(0, Math.min(H, s.y));
-  const ye = Math.max(0, Math.min(H, s.y + s.h));
-  const xs = Math.max(0, Math.min(W, s.x));
-  const xe = Math.max(0, Math.min(W, s.x + s.w));
-  ctx.fillStyle = "rgba(4,7,16,.56)";
-  if (ys > 0) ctx.fillRect(0, 0, W, ys);
-  if (ye < H) ctx.fillRect(0, ye, W, H - ye);
-  if (xs > 0) ctx.fillRect(0, ys, xs, ye - ys);
-  if (xe < W) ctx.fillRect(xe, ys, W - xe, ye - ys);
-
-  // 标注（裁剪在选区内）
+  if (!annotations.value.length && !draft) return;
+  refreshViewRect();
+  const u = unit();
+  // 画布坐标原点 = 选区左上角；标注仍使用整屏物理像素坐标，画布边界天然完成裁剪
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(s.x, s.y, s.w, s.h);
-  ctx.clip();
+  ctx.translate(-s.x, -s.y);
   for (const a of annotations.value) drawAnn(ctx, a, u);
   if (draft) drawAnn(ctx, draft, u);
   ctx.restore();
-
-  // 选区边框
-  ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,.94)";
-  ctx.lineWidth = Math.max(1, 1.25 * u);
-  ctx.strokeRect(s.x + 0.5, s.y + 0.5, s.w - 1, s.h - 1);
-  ctx.restore();
-
-  // 手柄：仅当所有标注可撤销 / 空且处于选择工具时允许调整选区
-  if (annotations.value.length === 0 && activeTool.value === "select") {
-    drawHandles(ctx, s, u);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -418,13 +439,12 @@ interface CanvasPoint {
   localY: number;
 }
 function canvasPoint(e: PointerEvent): CanvasPoint {
-  const cv = overlayCanvas.value!;
   const r = currentRect();
   const localX = e.clientX - (r?.left ?? 0);
   const localY = e.clientY - (r?.top ?? 0);
   return {
-    x: (localX * cv.width) / Math.max(1, r?.width ?? 1),
-    y: (localY * cv.height) / Math.max(1, r?.height ?? 1),
+    x: (localX * canvasW.value) / Math.max(1, r?.width ?? 1),
+    y: (localY * canvasH.value) / Math.max(1, r?.height ?? 1),
     localX,
     localY,
   };
@@ -648,7 +668,6 @@ function updateHoverFromPointer(p: { x: number; y: number }) {
       if (top < 8) top = win.y * sy + 8;
       hoverTagStyle.value = { left, top };
     }
-    scheduleRedraw();
   }
 }
 
@@ -659,9 +678,9 @@ function onPointerDown(e: PointerEvent) {
   if (textEditor.value) commitText();
   if (paletteOpen.value) paletteOpen.value = false;
   const p = canvasPoint(e);
-  const cv = overlayCanvas.value!;
+  const captureEl = eventLayer.value;
   try {
-    cv.setPointerCapture(e.pointerId);
+    captureEl?.setPointerCapture(e.pointerId);
   } catch {
     /* ignore */
   }
@@ -715,6 +734,7 @@ function onPointerDown(e: PointerEvent) {
     const d = createDraft(activeTool.value, cp);
     if (!d) return;
     draft = d;
+    drafting.value = true;
     gesture = "draw";
     startPt = cp;
     interacting.value = true;
@@ -730,11 +750,12 @@ function onPointerDown(e: PointerEvent) {
   annotations.value = [];
   redoStack.value = [];
   draft = null;
+  drafting.value = false;
   activeTool.value = "select";
   hoverWin.value = null;
   interacting.value = true;
   magInfo.value = null;
-  redraw();
+  syncAnnoCanvas();
 }
 
 function cancelPendingMove() {
@@ -790,7 +811,6 @@ function processPointerMove(e: PointerEvent) {
     sel.value = r;
     cursorCss.value = "crosshair";
     updateSizeTag();
-    scheduleRedraw();
     updateMagnifier(p);
     return;
   }
@@ -804,7 +824,6 @@ function processPointerMove(e: PointerEvent) {
       h: sel0.h,
     };
     updateSizeTag();
-    scheduleRedraw();
     return;
   }
   if (gesture === "resize" && sel0) {
@@ -819,7 +838,6 @@ function processPointerMove(e: PointerEvent) {
     if ([4, 5, 6].includes(handleIdx)) b = clamp(p.y, t + min, canvasH.value);
     sel.value = { x: l, y: t, w: r - l, h: b - t };
     updateSizeTag();
-    scheduleRedraw();
     return;
   }
   if (gesture === "draw" && draft && s) {
@@ -871,10 +889,10 @@ function onPointerUp(e: PointerEvent) {
     }
     return;
   }
-  const cv = overlayCanvas.value;
-  if (cv) {
+  const captureEl = eventLayer.value;
+  if (captureEl) {
     try {
-      cv.releasePointerCapture(e.pointerId);
+      captureEl.releasePointerCapture(e.pointerId);
     } catch {
       /* ignore */
     }
@@ -924,6 +942,7 @@ function onPointerUp(e: PointerEvent) {
     }
   }
   draft = null;
+  drafting.value = false;
   if (sel.value) updateSizeTag();
   cursorCss.value = "crosshair";
   redraw();
@@ -935,11 +954,10 @@ function onDoubleClick(e: MouseEvent) {
   if (busy.value) return;
   const s = sel.value;
   if (!s || activeTool.value !== "select" || textEditor.value) return;
-  const cv = overlayCanvas.value;
-  if (!cv) return;
-  const r = cv.getBoundingClientRect();
-  const x = ((e.clientX - r.left) * cv.width) / Math.max(1, r.width);
-  const y = ((e.clientY - r.top) * cv.height) / Math.max(1, r.height);
+  const r = currentRect();
+  if (!r) return;
+  const x = ((e.clientX - r.left) * canvasW.value) / Math.max(1, r.width);
+  const y = ((e.clientY - r.top) * canvasH.value) / Math.max(1, r.height);
   if (insideRect({ x, y }, s)) void runAction("copy");
 }
 
@@ -949,7 +967,6 @@ function onPointerLeave() {
     magInfo.value = null;
     if (!sel.value && hoverWin.value) {
       hoverWin.value = null;
-      redraw();
     }
   }
 }
@@ -1200,8 +1217,8 @@ onMounted(async () => {
     const ov = overlayCanvas.value!;
     base.width = W;
     base.height = H;
-    ov.width = W;
-    ov.height = H;
+    ov.width = 1;
+    ov.height = 1;
     baseCtx = base.getContext("2d", { willReadFrequently: true });
     ovCtx = ov.getContext("2d");
     if (!baseCtx || !ovCtx) throw new Error("无法初始化画布");
@@ -1229,7 +1246,7 @@ onMounted(async () => {
     window.addEventListener("keydown", onKeydown);
     window.addEventListener("resize", onWindowResize);
     resizeObs = new ResizeObserver(() => onWindowResize());
-    resizeObs.observe(ov);
+    resizeObs.observe(eventLayer.value ?? ov);
 
     await api.screenshotOverlayReady(props.index);
 
@@ -1262,9 +1279,32 @@ onBeforeUnmount(() => {
 <template>
   <div class="shot-overlay" @contextmenu="onContextMenu">
     <canvas ref="baseCanvas" class="shot-canvas shot-base-canvas" />
-    <canvas
-      ref="overlayCanvas"
-      class="shot-canvas shot-interactive-canvas"
+
+    <!-- 悬停窗口高亮：DOM 图层，不再触发整屏画布重绘 -->
+    <div v-if="!sel && hoverWin && ready" class="shot-hover-win" :style="hoverWinStyle" />
+
+    <!-- 选区外暗化：四块独立 DOM 蒙版 -->
+    <template v-if="selCss">
+      <div class="shot-mask" :style="selCss.top" />
+      <div class="shot-mask" :style="selCss.bottom" />
+      <div class="shot-mask" :style="selCss.left" />
+      <div class="shot-mask" :style="selCss.right" />
+    </template>
+
+    <!-- 标注画布仅覆盖选区本身（选区大小，而非整屏 4K） -->
+    <canvas v-show="showAnno" ref="overlayCanvas" class="shot-anno-canvas" :style="annoStyle" />
+
+    <!-- 选区边框与 8 向缩放把手：DOM 图层 -->
+    <div v-if="selCss" class="shot-selection-box" :style="selCss.box">
+      <template v-if="showHandles">
+        <span v-for="(p, idx) in HANDLE_POSITIONS" :key="idx" class="shot-handle" :style="p" />
+      </template>
+    </div>
+
+    <!-- 全屏透明事件层：承载指针交互与光标样式 -->
+    <div
+      ref="eventLayer"
+      class="shot-event-layer"
       :style="{ cursor: cursorCss }"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
@@ -1288,7 +1328,7 @@ onBeforeUnmount(() => {
     <div
       v-if="!sel && hoverWin && ready"
       class="shot-float-tag shot-win-tag"
-      :style="{ left: hoverTagStyle.left + 'px', top: hoverTagStyle.top + 'px' }"
+      :style="{ transform: `translate3d(${hoverTagStyle.left}px, ${hoverTagStyle.top}px, 0)` }"
     >
       <span class="shot-tag-title">{{ hoverWin.title }}</span>
       <span class="shot-tag-dim">{{ hoverWin.width }} × {{ hoverWin.height }}</span>
@@ -1298,7 +1338,7 @@ onBeforeUnmount(() => {
     <div
       v-if="sel && ready"
       class="shot-float-tag shot-size-tag"
-      :style="{ left: sizeTagStyle.left + 'px', top: sizeTagStyle.top + 'px' }"
+      :style="{ transform: `translate3d(${sizeTagStyle.left}px, ${sizeTagStyle.top}px, 0)` }"
     >
       {{ Math.round(sel.w) }} × {{ Math.round(sel.h) }}
     </div>
@@ -1307,7 +1347,7 @@ onBeforeUnmount(() => {
     <div
       v-show="magInfo"
       class="shot-magnifier"
-      :style="magInfo ? { left: magInfo.left + 'px', top: magInfo.top + 'px' } : {}"
+      :style="magInfo ? { transform: `translate3d(${magInfo.left}px, ${magInfo.top}px, 0)` } : {}"
     >
       <canvas ref="magCanvas" width="180" height="180" class="shot-mag-canvas" />
       <div class="shot-mag-foot">

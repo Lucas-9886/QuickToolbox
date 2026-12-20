@@ -194,6 +194,10 @@ pub struct QuickshareData {
     pub devices: Vec<ShareDevice>,
     pub inbox: Vec<ShareItem>,
     pub outbox: Vec<ShareItem>,
+    /// 远程中转站地址（如 Cloudflare Worker 地址；为空表示未配置）
+    pub relay_url: String,
+    /// 远程中转站访问密钥（仅电脑端保存与发送，不返回给前端）
+    pub relay_key: String,
 }
 
 impl Default for QuickshareData {
@@ -204,6 +208,8 @@ impl Default for QuickshareData {
             devices: Vec::new(),
             inbox: Vec::new(),
             outbox: Vec::new(),
+            relay_url: String::new(),
+            relay_key: String::new(),
         }
     }
 }

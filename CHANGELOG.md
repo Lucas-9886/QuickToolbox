@@ -2,6 +2,44 @@
 
 本文件记录 QuickToolbox 每个版本的变更。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)：`主版本.次版本.修订号`。
 
+## [0.7.0] - 2026-12-20
+
+「丝滑截屏 + 远程快传」版本：定位并根治了截屏框选卡顿（拖动选区 31→144 fps，与空闲一致）；同时为快传新增 **远程中转模式**，手机在移动网络 / 外网也能通过自建中转站（Cloudflare Worker + R2 单文件模板，或本地 Node 调试服务器）把链接、文字、图片与文件发到电脑。
+
+### 性能 · 截屏框选卡顿定位与重构
+
+- **根因定位**：v0.6.1 虽已把输入合并到 rAF，但覆盖层仍只有一块覆盖整屏的透明交互 canvas——每次 `pointermove` 拖动选区都要 `clearRect(3840×2160)`、绘制四块暗化 `fillRect`、选区边框、8 个手柄、悬停窗口高亮，并重新合成整块 4K 透明图层。CDP 真机实测空闲 rAF 140.7 fps，拖动时仅 30.9–36.6 fps（p50 27.8–34.7 ms），而 JS 回调耗时 p95 仅 0.1 ms——瓶颈在整屏透明 canvas 的每帧重绘与 GPU 合成，不在命中测试或放大镜算法。
+- **分层重构（`ScreenshotOverlay.vue` + `screenshot.css`）**：
+  - 全屏静态 base canvas 只负责冻结截屏图；不再参与交互重绘。
+  - 悬停窗口高亮改为 DOM `.shot-hover-win`；选区外暗化改为四块独立 DOM 蒙版 `.shot-mask`；选区边框与 8 向缩放手柄改为 DOM `.shot-selection-box` + `.shot-handle`。
+  - 新增全屏透明事件层 `.shot-event-layer`，统一承载指针事件、指针捕获与光标样式（手柄仍按几何命中，DOM 手柄只是视觉层）。
+  - 标注画布改为**只覆盖当前选区**的 `.shot-anno-canvas`：物理像素尺寸 = 选区物理尺寸，CSS 尺寸 = 选区 CSS 尺寸；按需分配，空选区 / 无标注时缩为 1×1 并 `display:none`；绘制时 `ctx.translate(-s.x, -s.y)`，画布边界天然完成裁剪；只有画笔 / 矩形 / 文字等标注才 rAF 重绘局部画布。
+  - 放大镜、尺寸标签、悬停标签改用 `translate3d` + `will-change: transform`，避免每帧触发布局。
+- **实测对比（3840×2160 @ 200%）**：拖动框选从 30.9–36.6 fps 提升到 **144 fps**（p50 6.9 ms、p95 7.0 ms、max 7.1 ms、0 帧 >20 ms，与空闲 139.6 fps 一致）；绘制矩形标注同样 144 fps（p95 7.1 ms）；覆盖层 DOM 蒙版 / 选区框 / 8 手柄 / 尺寸标签尺寸均正确。
+- **端到端回归（27/27 通过）**：base canvas 与覆盖层视口×DPR 一致；空标注时局部画布隐藏；拖拽框选 500×300 CSS（1000×600 px）、4 蒙版 + 8 手柄 + 工具栏 + 放大镜 HEX/坐标；矩形标注局部画布 1000×600、撤销后隐藏并恢复手柄；选择工具移动选区 +50/+50、右下角手柄拉伸到 550×350；文字输入提交；置顶导出 1100×700 PNG 且标注落点正确（像素采样 `#ff5d6c`）；Ctrl+C 复制新增 640×440 图片进剪贴板历史；全程零 JS 异常。
+
+### 新增 · 快传远程中转（QuickShare Relay）
+
+- **传输层可扩展**：保留默认的「局域网直连」模式，新增「远程中转」第二传输模式（同一左栏卡片顶部分段切换），用于手机使用移动网络 / 不在同一 Wi-Fi 的场景；局域网模式继续完全离线、不经过任何服务器。
+- **中转站（`relay/`）**
+  - `relay/cloudflare-worker.mjs`：单文件 Cloudflare Worker（ES Module，可直接粘贴到 Dashboard，无需 Wrangler），绑定 R2 变量 `BUCKET`，可选 Secret `RELAY_KEY`；内嵌响应式手机上传页（`GET /r/{roomId}`，Aurora Glass 风格、零外部资源，自动识别链接、支持多文件 / 图片 XHR 进度条与本次发送记录）；`scheduled` 回调清理过期房间。
+  - `relay/dev-server.mjs`：Node 24 本地 / 自托管调试服务器（`MemoryBucket` + `createRelayServer` + CLI），与 Worker 同一套 API，便于无 Cloudflare 账号时本地端到端验证。
+  - `relay/README.md`：Cloudflare Dashboard 部署步骤（R2、绑定 `BUCKET`、`RELAY_KEY`、Cron、自定义域名）、本地调试、协议与安全模型说明。
+  - 协议：`POST /api/v1/rooms` 创建房间（返回 `roomId / uploadToken / adminToken / expiresAt`，默认 TTL 24h、最大 48h）；手机上传 `POST .../items`（≤256 KB 链接/文字）与 `POST .../files?name=&kind=`（流式写入 R2，≤50 MB）；电脑轮询 `GET .../items`、`GET .../items/{id}/blob`、`DELETE` 条目与房间；中转站只保存 token 的 SHA-256 哈希，上传凭证与管理凭证分离，每房间最多 60 条，错误统一 `{error:{code,message}}`（过期 `410`、不存在 `404`、凭证错误 `401`）。
+- **QuickToolbox 客户端（`src-tauri/src/quickshare/relay.rs` + `mod.rs` + `store.rs`）**
+  - `quickshare_set_relay`（校验并规范化 http/https 地址，可保存 / 清除访问密钥；密钥只落本机 `data.json`，不回传前端）、`quickshare_create_relay_room`（创建房间、拼装 `shareUrl = {url}/r/{roomId}#{uploadToken}`、生成二维码 SVG、替换旧房间并异步删除旧房间）、`quickshare_drop_relay_room`（立即停用并删除远端房间）。
+  - 快传服务启动时为当前 `generation` 派生常驻轮询任务（约 1.2 s/轮，空闲 1.5 s）；文本/链接复用 `build_text_item` + 60 秒去重写入收件箱；文件/图片以 `.part` 流式下载、校验大小后重命名落盘再入收件箱；每条收件成功后立即删除远端条目与 blob；`410 / 404 / 401` 自动移除本地房间并写入可读错误，临时网络错误下轮重试；停止服务 / 刷新房间 / 关闭快传都会清理远端房间。
+  - `ShareStatus` 新增 `relayUrl / relayKeySet / relayRoom / relayError`；`QuickshareData` 新增带默认值的 `relayUrl / relayKey`，兼容旧 `data.json`。
+- **PC 端界面（`QuickShareView.vue`）**：模式切换页签、远程二维码与剩余有效期、中转站域名行、复制远程链接、刷新二维码 / 停用、可折叠的中转站配置（地址 + 密码框 + 清除密钥）、错误提示与首次配置引导；新增 `types.ts / api.ts` 类型与命令封装。
+- **端到端验证**：
+  - PC 端 + 本地 Node 中转站 + 内存 R2（31/31 通过）：配置校验与规范化、房间创建与 24h TTL、手机页 200、链接/文字/图片上传、错误上传凭证 401、电脑端轮询收件（链接 / 文字 / 2.3 MB 中文名 PNG）、下载文件与上传字节逐字节一致且带 PNG 签名、远端条目与 blob 全部删除仅留 `room.json`、额外轮询周期无重复收件、PC 端远程页签 UI 与二维码匹配、UI 刷新二维码换房后旧房间删除且轮询任务继续服务新房间（新房间上传可正常收件并清理）、UI 停用按钮删除远端房间、错误访问密钥展示可读错误、清除密钥。
+  - 无头 Chrome 手机端（390×844，8/8 通过）：真实加载中转手机页、状态显示「有效 · 剩 23 小时」、无横向溢出；输入链接点击发送出现在本次已发送；通过 `DOM.setFileInputFiles` 上传 `calculator.png` 显示进度并「已送达」；服务端确认收到 link + image 条目与 blob；无 JS 异常 / 控制台错误。新增脱敏演示图 `docs/screenshots/quickshare-relay-mobile.png`。
+
+### 测试与验证
+
+- `.\scripts\check.ps1` 通过（`vue-tsc --noEmit`、Vite 构建、`cargo test --lib` 19/19，新增 `quickshare::relay::tests::relay_url_normalization`）。
+- 文档：README / README.zh-CN、ARCHITECTURE、DEV_GUIDE、ROADMAP、`relay/README.md` 同步更新。
+
 ## [0.6.1] - 2026-12-20
 
 「截屏与置顶体验」修复版本：置顶图片窗改为 **1:1 纯图模式**（截了多大就多大，只显示图片本身）；同时定位并优化了截屏打开与交互卡顿，覆盖层出现速度提升约 45%。

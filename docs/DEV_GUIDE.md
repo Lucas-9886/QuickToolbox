@@ -111,6 +111,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - [ ] 延时截屏：工作台点「延时 3 秒」→ 主面板隐藏，顶部出现倒计时卡片（SVG 环递减，Esc 取消有效）；倒计时结束自动进入覆盖层；倒计时过程中再次触发截屏热键可取消
 - [ ] 截屏设置：设置 → 截屏 分组显示当前键帽与生效键；预设切换（如 F1）保存后新热键立即生效、旧热键失效、`activeShotHotkey` 同步；「关闭」后仅面板/托盘可用；截屏热键与主面板热键相同时拒绝保存并提示
 - [ ] 快传：插件市场点亮「快传」爱心 → 打开 → 开启局域网快传；显示主局域网地址、二维码 SVG、6 位配对码、配对链接；同 Wi-Fi 手机扫码（或打开配对链接）自动配对；或手机输入 6 位配对码 → 电脑端允许；手机发送链接/文字/多张图片/文件，电脑端实时出现并可复制（进剪贴板历史）、灯箱缩放、另存、存备忘录、置顶、筛选、清空已读（保留置顶）；电脑发送文字/文件到手机「电脑发来」可打开/复制/下载/内联看图；停止/重新开启服务后已配对设备保留；重启程序自动恢复服务；Windows 防火墙勾选专用网络
+- [ ] 快传远程中转：本地调试可运行 `node relay/dev-server.mjs --port 17999 --key my-secret`；快传左栏切到「远程中转」，填 `http://127.0.0.1:17999` 与 `my-secret` 保存 → 自动生成 24 小时二维码 + 中转域名行；手机（任意网络）扫码上传链接、文字与 2 MB 以上图片 → 电脑端约 1–2 秒内进入同一收件箱、来源显示「远程中转」、图片可灯箱预览；本地中转站内存桶中条目与 blob 被立即删除、仅余 `room.json`；点「刷新二维码」旧房间被删并生成新链接；点「停用」/停止快传后远端房间立即删除；错误访问密钥有可读提示；界面不显示已保存的访问密钥明文；`relay/README.md` 的 Cloudflare 部署步骤在真实账号上按需复测（R2 绑定变量名必须为 `BUCKET`，可选 Secret `RELAY_KEY`，定时清理 Cron `0 * * * *`）
 - [ ] 失焦自动隐藏生效（窗口失焦后约 150ms 隐藏；刚呼出后的 600ms 宽限内不会误藏）
 
 ## 7. 真机复测 / 自动化注意点
@@ -130,6 +131,8 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - 测试截屏前备份 `%APPDATA%\com.quicktoolbox.desktop`；复制 / 贴图 / 文字粘贴都会改动剪贴板历史或系统剪贴板；恢复后在 `data.json` 的 `favoritePlugins` 中补上 `screenshot` 并确保 `screenshotHotkey = "Ctrl+Alt+A"`
 - 快传自动化：可给进程设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`，再启动一次 exe 触发单实例 `show_main` 后即可用 CDP 驱动真实 WebView2 界面（读 DOM、点击、截图）；手机端可直接用无头 Chrome/Edge 打开 `http://127.0.0.1:17890/` 并用 CDP `DOM.setFileInputFiles` 驱动文件上传；测试前备份用户数据并清理 `D:\QuickToolbox\QuickShare`（或设置 `QUICKTOOLBOX_QUICKSHARE_DIR` 指向临时目录），结束时恢复 `data.json` 并删除测试生成的 `QuickShare` 文件
 - 快传生成演示截图时，把进程环境变量 `COMPUTERNAME` 设为 `QuickPC` 并预置演示数据（设备 `iPhone 15`、收件箱 4 条、发件箱 3 条）；LAN IP 在文档截图中用图像编辑替换为示例 `192.168.1.24`（避免公开真实内网地址）
+- 截屏交互自动化：v0.7.0 起指针事件目标是 `.shot-event-layer`（全屏透明事件层，覆盖层最上层），不要向 `.shot-selection-box` / 旧 `.shot-interactive-canvas` 派发事件；CDP `Input.dispatchMouseEvent` 的坐标是覆盖层 CSS 像素（1920×1080 @200% 屏），截屏物理像素 / 导出尺寸需乘 `devicePixelRatio`；可查询 `.shot-mask`（4 块）、`.shot-handle`（8 个，选择工具且无标注时）、`.shot-anno-canvas`（有标注时才 `display !== none`，`width/height` = 选区物理像素）；性能探测用 rAF 统计，目标为拖动选区 p95 ≤ 8 ms 且无 >20 ms 帧
+- 远程中转自动化：可在测试脚本进程内 `import { createRelayServer, MemoryBucket } from "file:///D:/QuickToolbox/relay/dev-server.mjs"` 启动临时中转站（如 `127.0.0.1:17999` + `test-secret-key`），直接检查 `bucket.map` 验证条目 / blob 清理与 `room.json` 删除；通过 CDP 在 WebView2 主窗口调用 `quickshare_set_relay / quickshare_create_relay_room / quickshare_inbox` 并读取 `.qs-mode-tab / .qs-qr-relay / [data-relay-invite]` 验证界面；模拟手机上传的文本 / 链接请加随机后缀（如时间戳），因为文本/链接有 60 秒内容去重，重复内容不会生成新的收件箱条目；测试结束恢复 `%APPDATA%\com.quicktoolbox.desktop` 并删除测试生成的 `QuickShare\files\<id>.*`（保留用户真实文件）
 
 ## 8. 已知坑（踩过的）
 
@@ -158,14 +161,21 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 | 快传手机页刷新后回到配对页 | 手机端令牌仅存同源 `localStorage`，来源包含 IP + 端口 | 电脑 IP/端口变化或设备被移除后需重新配对；页面加载先 `/api/v1/ping` 校验，401 自动回到配对页 |
 | 快传文件名带前导点 / 路径被截断 | 文件名清洗 `trim_matches('.')`、去除路径分隔符与非法字符；落盘名改为 `<itemId>.<ext>` | 测试里不要假设原文件名原样保留；HTTP 响应只返回清洗后的安全文件名，不返回本地路径 |
 | 首页收藏到 6 个时最后一张卡片落单 | `HomeView` 之前把 `.cards` 类名上限设为 5 | 已改为 `Math.min(plugins.length, 6)` 并在 `theme-aurora.css` 增加 `.cards.count-6` 三列两行紧凑布局 |
+| 截屏拖动选区卡顿（v0.6.1） | 整屏透明交互 canvas 每帧 `clearRect` + 四块暗化 + 边框 / 手柄 / 窗口高亮重绘，4K 透明图层合成 ~30 ms/帧，JS 本身 <0.2 ms | v0.7.0 已拆为静态 base canvas + DOM 蒙版 / 选框 / 手柄 + 选区大小的局部标注画布 + 透明事件层；不要再把交互绘制加回全屏 canvas |
+| 远程中转创建房间提示密钥错误 / 401 | Worker 未配置 `RELAY_KEY` 但客户端填了密钥（或两边不一致） | 保持 Worker Secret `RELAY_KEY` 与 QuickToolbox 中填写的访问密钥一致；`clear_key` 清除后 Worker 无密钥则留空 |
+| 远程中转 500 `BUCKET is not defined` | Worker 没有绑定 R2 或变量名不是 `BUCKET` | 在 Cloudflare Worker Settings → Bindings 添加 R2 bucket，Variable name 必须是 `BUCKET` |
+| 远程中转页面打不开 / 超时 | 中国大陆网络访问 `*.workers.dev` 不稳定或中转地址写错（含末尾查询串） | 给 Worker 绑定自定义域名并使用 `https://域名`；`normalize_relay_url` 会去掉末尾 `/`、查询串与片段；本地调试只接受 `http://127.0.0.1:<port>` 这类自建地址 |
+| 远程中转测试重复上传同一条文字/链接收不到 | 收件箱文本/链接有 60 秒内容去重，复用 `store_incoming_item(..., Some(hash))` | 测试内容加时间戳随机后缀；文件/图片没有文本去重（但同一文件重试下载会在收件箱新增一条，正常生产路径收件后立即删远端条目） |
+| 停止快传后轮询还在跑 / 房间残留 | 轮询任务需跟随 `Service.generation` 生命周期 | `start_server` 在 `set_started` 后读取 `current_generation()` 派生 `poll_loop`；`stop` / `on_server_exit` 会递增 generation、清空本地 `relay_rooms` 并异步删除远端房间；`poll_loop` 每轮及处理每条前都检查 `relay_active(generation)` 与房间仍存在 |
 
 ## 9. 数据与调试
 
 - 数据目录：`%APPDATA%\com.quicktoolbox.desktop\`
-  - `data.json`：设置（含 `hotkey / screenshotHotkey / autoStart / releaseOnHide / favoritePlugins`）、剪贴板历史、备忘录、翻译历史、置顶窗位置、快传状态（`enabled / port / devices / inbox / outbox`）
+  - `data.json`：设置（含 `hotkey / screenshotHotkey / autoStart / releaseOnHide / favoritePlugins`）、剪贴板历史、备忘录、翻译历史、置顶窗位置、快传状态（`enabled / port / devices / inbox / outbox / relayUrl / relayKey`；`relayKey` 只在本机保存且不回传前端）
   - `images\<itemId>.png`：剪贴板图片原图（截屏复制 / 钉桌面也会写入）
 - 快传文件目录：`D:\QuickToolbox\QuickShare\files\<itemId>.<ext>`（存在 `D:\QuickToolbox` 时；否则 `%APPDATA%\com.quicktoolbox.desktop\quickshare\files`；可用 `QUICKTOOLBOX_QUICKSHARE_DIR` 覆盖）；`data.json` 里保存文件名 / 路径 / 大小 / 来源设备等元数据；删除条目或清空已读/发件箱时同步删文件
 - 快传局域网服务默认 `0.0.0.0:17890`（占用时顺延 10 个端口），仅展示私有 IPv4，优先物理 Wi-Fi / 以太网，存在物理网卡时隐藏 VMware / 虚拟网桥地址
+- 远程中转：中转站地址与密钥保存在 `data.json` 的 `quickshare.relayUrl / relayKey`；本地调试 `node relay/dev-server.mjs --port 17999 --key my-secret`（内存存储，退出清空，默认 TTL 24h / 最大 48h，单文件 50 MB、文本 256 KB、每房间 60 条）；Cloudflare 部署见 `relay/README.md`；客户端每轮约 1.2 秒轮询，过期房间返回 410 后自动从本地移除并显示错误；远端条目在收件后立即删除，刷新 / 停用 / 停止快传也会删除远端房间
 - 截屏缓存（v0.6.1 起）：冻结帧以快速 PNG（fdeflate Fast + Up 滤波）常驻 `ShotSession.frames` 内存，经 `qtshot://<token>/mon<idx>.png` 回传，不再写 `%TEMP%\quicktoolbox-shot`；会话结束 / 取消时随 `SESSION` 释放。若旧版本残留过 `%TEMP%\quicktoolbox-shot`，可直接删除
 - 截屏默认保存目录：系统「图片」目录下的 `QuickToolbox\Screenshots`（若存在 `D:\QuickToolbox` 便携目录则优先其 `Screenshots` 子目录；可用 `QUICKTOOLBOX_SCREENSHOT_DIR` 指定；文件名 `QuickShot_YYYYMMDD_HHMMSS.png`，可在工作台「打开目录」）
 - 开机自启注册表：`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 值名 `QuickToolbox`（值与 `data.json` 的 `autoStart` 应保持一致；测试时先备份用户真实数据目录）

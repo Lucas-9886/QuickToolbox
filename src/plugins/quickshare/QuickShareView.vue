@@ -38,6 +38,12 @@ const sendingFiles = ref(false);
 const filter = ref<FilterKind>("all");
 const sendText = ref("");
 const nowTick = ref(Date.now());
+const shareMode = ref<"lan" | "relay">("lan");
+const relayUrlInput = ref("");
+const relayKeyInput = ref("");
+const relaySaving = ref(false);
+const relayCreating = ref(false);
+let relayUrlSynced = false;
 
 // 图片灯箱
 const previewId = ref<string | null>(null);
@@ -64,6 +70,24 @@ const filteredInbox = computed(() => {
   return list.filter((i) => i.kind === filter.value);
 });
 const preview = computed(() => inbox.value.find((i) => i.id === previewId.value) ?? null);
+const relayRoom = computed(() => status.value?.relayRoom ?? null);
+const relayConfigured = computed(() => !!status.value?.relayUrl);
+const relaySecondsLeft = computed(() => Math.max(0, Math.ceil(((relayRoom.value?.expiresAt ?? 0) - nowTick.value) / 1000)));
+const relayExpiryLabel = computed(() => {
+  if (!relayRoom.value) return "";
+  const s = relaySecondsLeft.value;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h} 小时 ${m} 分` : `${Math.max(1, m)} 分钟`;
+});
+const relayHost = computed(() => {
+  const raw = status.value?.relayUrl || "";
+  try {
+    return new URL(raw).host;
+  } catch {
+    return raw;
+  }
+});
 
 function kindMeta(kind: string) {
   return KIND_META[kind] ?? KIND_META.file;
@@ -124,6 +148,10 @@ async function refreshAll() {
     inbox.value = ib;
     outbox.value = ob;
     devices.value = dv;
+    if (!relayUrlSynced && st.relayUrl) {
+      relayUrlInput.value = st.relayUrl;
+      relayUrlSynced = true;
+    }
   } catch (e) {
     toast(errText(e), "error");
   } finally {
@@ -141,7 +169,12 @@ async function togglePower() {
   const next = !status.value.running;
   try {
     status.value = await api.quickshareSetEnabled(next);
-    if (next) await refreshAll();
+    if (next) {
+      await refreshAll();
+      if (shareMode.value === "relay" && status.value?.relayUrl && !status.value.relayRoom) void createRelayRoom(true);
+    } else {
+      await refreshAll();
+    }
     toast(next ? "快传服务已开启" : "快传服务已停止", next ? "success" : "info");
   } catch (e) {
     toast(errText(e), "error");
@@ -169,6 +202,63 @@ function copyUrl() {
 function copyInvite() {
   if (!status.value?.pairUrl) return;
   void copyWithToast(status.value.pairUrl, "已复制配对链接（2 分钟内有效）");
+}
+function copyRelayLink() {
+  if (!relayRoom.value?.shareUrl) return;
+  void copyWithToast(relayRoom.value.shareUrl, "已复制远程收件链接");
+}
+
+function switchMode(mode: "lan" | "relay") {
+  shareMode.value = mode;
+  if (mode === "relay" && status.value?.running && relayConfigured.value && !relayRoom.value && !relayCreating.value) {
+    void createRelayRoom(true);
+  }
+}
+
+async function saveRelay(clearKey = false) {
+  if (relaySaving.value) return;
+  const url = relayUrlInput.value.trim();
+  if (!url) {
+    toast("请填写中转站地址", "error");
+    return;
+  }
+  relaySaving.value = true;
+  try {
+    const key = relayKeyInput.value.trim();
+    status.value = await api.quickshareSetRelay(url, key || null, clearKey);
+    relayKeyInput.value = "";
+    relayUrlSynced = true;
+    relayUrlInput.value = status.value.relayUrl;
+    toast(clearKey ? "已清除中转站访问密钥" : "中转站配置已保存", "success");
+    if (status.value.running && status.value.relayUrl) await createRelayRoom(true);
+  } catch (e) {
+    toast(errText(e), "error");
+  } finally {
+    relaySaving.value = false;
+  }
+}
+
+async function createRelayRoom(silent = false) {
+  if (relayCreating.value) return;
+  relayCreating.value = true;
+  try {
+    status.value = await api.quickshareCreateRelayRoom();
+    if (!silent) toast("已生成远程收件二维码（24 小时内有效）", "success");
+  } catch (e) {
+    toast(errText(e), "error");
+    await refreshAll();
+  } finally {
+    relayCreating.value = false;
+  }
+}
+
+async function dropRelayRoom() {
+  try {
+    status.value = await api.quickshareDropRelayRoom();
+    toast("已停用本次远程收件", "info");
+  } catch (e) {
+    toast(errText(e), "error");
+  }
 }
 
 function syncUnread() {
@@ -530,46 +620,161 @@ onBeforeUnmount(() => {
         <!-- 左列：配对 / 设备 / 发到手机 -->
         <aside class="qs-side">
           <section class="qs-card qs-pair">
-            <div class="qs-card-title">
-              <Icon name="send" :size="13" />
-              手机扫码配对
-            </div>
-            <div class="qs-qr-wrap" :data-invite="status.pairUrl">
-              <div v-if="status.qrSvg" class="qs-qr" v-html="status.qrSvg" />
-              <div v-else class="qs-qr-empty">正在生成二维码…</div>
-            </div>
-            <div class="qs-countdown">
-              <span>二维码 {{ fmtSecs(pairSecondsLeft) }} 后刷新</span>
-              <i class="qs-cdbar"><b :style="{ width: `${pairProgress}%` }" /></i>
-            </div>
-            <div class="qs-code-row">
-              <span class="qs-code-label">配对码</span>
-              <button class="qs-code" title="点击复制配对码" @click="copyWithToast(status.pairCode, '已复制配对码')">
-                {{ formatCode(status.pairCode) }}
-              </button>
-              <span class="qs-code-tip">手机输入后点允许</span>
-            </div>
-            <div class="qs-url-row">
-              <span class="qs-code-label">地址</span>
-              <code>{{ status.primaryUrl }}</code>
-              <button class="icon-btn" title="复制地址" @click="copyUrl"><Icon name="copy" :size="13" /></button>
-            </div>
-            <button class="qs-copy-invite" title="复制带一次性令牌的配对链接，发给手机打开即可自动配对" @click="copyInvite">
-              <Icon name="send" :size="11" />
-              复制配对链接（发给手机可直接打开）
-            </button>
-            <div v-if="status.urls.length > 1" class="qs-alt-urls">
-              <span>其他网卡</span>
+            <div class="qs-mode-tabs" role="tablist" aria-label="快传模式">
               <button
-                v-for="u in status.urls.slice(1, 3)"
-                :key="u"
-                title="复制这个地址"
-                @click="copyWithToast(u, '已复制地址')"
+                class="qs-mode-tab"
+                :class="{ active: shareMode === 'lan' }"
+                role="tab"
+                :aria-selected="shareMode === 'lan'"
+                @click="switchMode('lan')"
               >
-                {{ u.replace("http://", "") }}
+                局域网直连
+              </button>
+              <button
+                class="qs-mode-tab"
+                :class="{ active: shareMode === 'relay' }"
+                role="tab"
+                :aria-selected="shareMode === 'relay'"
+                @click="switchMode('relay')"
+              >
+                远程中转
               </button>
             </div>
-            <p class="qs-hint">同一 Wi-Fi 下扫码可直接配对；或在手机浏览器输入上方地址，再填 6 位配对码。</p>
+
+            <template v-if="shareMode === 'lan'">
+              <div class="qs-card-title">
+                <Icon name="send" :size="13" />
+                手机扫码配对
+              </div>
+              <div class="qs-qr-wrap" :data-invite="status.pairUrl">
+                <div v-if="status.qrSvg" class="qs-qr" v-html="status.qrSvg" />
+                <div v-else class="qs-qr-empty">正在生成二维码…</div>
+              </div>
+              <div class="qs-countdown">
+                <span>二维码 {{ fmtSecs(pairSecondsLeft) }} 后刷新</span>
+                <i class="qs-cdbar"><b :style="{ width: `${pairProgress}%` }" /></i>
+              </div>
+              <div class="qs-code-row">
+                <span class="qs-code-label">配对码</span>
+                <button class="qs-code" title="点击复制配对码" @click="copyWithToast(status.pairCode, '已复制配对码')">
+                  {{ formatCode(status.pairCode) }}
+                </button>
+                <span class="qs-code-tip">手机输入后点允许</span>
+              </div>
+              <div class="qs-url-row">
+                <span class="qs-code-label">地址</span>
+                <code>{{ status.primaryUrl }}</code>
+                <button class="icon-btn" title="复制地址" @click="copyUrl"><Icon name="copy" :size="13" /></button>
+              </div>
+              <button class="qs-copy-invite" title="复制带一次性令牌的配对链接，发给手机打开即可自动配对" @click="copyInvite">
+                <Icon name="send" :size="11" />
+                复制配对链接（发给手机可直接打开）
+              </button>
+              <div v-if="status.urls.length > 1" class="qs-alt-urls">
+                <span>其他网卡</span>
+                <button
+                  v-for="u in status.urls.slice(1, 3)"
+                  :key="u"
+                  title="复制这个地址"
+                  @click="copyWithToast(u, '已复制地址')"
+                >
+                  {{ u.replace("http://", "") }}
+                </button>
+              </div>
+              <p class="qs-hint">同一 Wi-Fi 下扫码可直接配对；或在手机浏览器输入上方地址，再填 6 位配对码。</p>
+            </template>
+
+            <template v-else>
+              <div class="qs-card-title">
+                <Icon name="zap" :size="13" />
+                远程中转收件
+              </div>
+              <template v-if="relayConfigured">
+                <template v-if="relayRoom">
+                  <div class="qs-qr-wrap qs-qr-relay" :data-relay-invite="relayRoom.shareUrl">
+                    <div v-if="relayRoom.qrSvg" class="qs-qr" v-html="relayRoom.qrSvg" />
+                    <div v-else class="qs-qr-empty">正在生成二维码…</div>
+                  </div>
+                  <div class="qs-countdown">
+                    <span>远程链接{{ relaySecondsLeft > 0 ? `剩 ${relayExpiryLabel}` : "已过期" }}</span>
+                  </div>
+                  <div class="qs-url-row">
+                    <span class="qs-code-label">中转</span>
+                    <code>{{ relayHost }}</code>
+                    <button class="icon-btn" title="复制远程收件链接" @click="copyRelayLink">
+                      <Icon name="copy" :size="13" />
+                    </button>
+                  </div>
+                  <button class="qs-copy-invite" @click="copyRelayLink">
+                    <Icon name="send" :size="11" />
+                    复制远程收件链接（发给手机）
+                  </button>
+                  <p v-if="status.relayError" class="qs-relay-err">{{ status.relayError }}</p>
+                  <div class="qs-relay-actions">
+                    <button class="qs-mini-btn" :disabled="relayCreating" @click="createRelayRoom(false)">
+                      <Icon name="refresh" :size="11" />
+                      {{ relayCreating ? "生成中…" : "刷新二维码" }}
+                    </button>
+                    <button class="qs-mini-btn" :disabled="relayCreating" @click="dropRelayRoom">停用</button>
+                  </div>
+                  <p class="qs-hint">手机在移动网络 / 任意外网扫码即可上传；电脑自动收件，收件后中转站文件立即删除。</p>
+                </template>
+                <template v-else>
+                  <p v-if="!status.running" class="qs-mini-empty">先开启快传服务，再生成远程收件二维码</p>
+                  <button v-else class="qs-relay-create" :disabled="relayCreating" @click="createRelayRoom(false)">
+                    <Icon name="zap" :size="13" />
+                    {{ relayCreating ? "正在连接中转站…" : "生成远程收件二维码" }}
+                  </button>
+                  <p v-if="status.relayError" class="qs-relay-err">{{ status.relayError }}</p>
+                  <p class="qs-hint">中转站：{{ relayHost }} · 链接 24 小时内有效，上传后电脑端自动收件。</p>
+                </template>
+                <details class="qs-relay-cfg">
+                  <summary>修改中转站配置</summary>
+                  <input
+                    v-model="relayUrlInput"
+                    class="qs-relay-input"
+                    placeholder="https://qt-relay.example.workers.dev"
+                    spellcheck="false"
+                  />
+                  <input
+                    v-model="relayKeyInput"
+                    class="qs-relay-input"
+                    type="password"
+                    :placeholder="status.relayKeySet ? '访问密钥已保存（留空保持不变）' : '访问密钥（可选）'"
+                  />
+                  <div class="qs-relay-actions">
+                    <button class="qs-mini-btn" :disabled="relaySaving" @click="saveRelay(false)">
+                      {{ relaySaving ? "保存中…" : "保存并刷新" }}
+                    </button>
+                    <button v-if="status.relayKeySet" class="qs-mini-btn" :disabled="relaySaving" @click="saveRelay(true)">
+                      清除密钥
+                    </button>
+                  </div>
+                </details>
+              </template>
+              <template v-else>
+                <p class="qs-hint">
+                  手机没连同一个 Wi-Fi？配置一个中转站（Cloudflare Worker + R2 单文件模板在仓库 <code>relay/</code> 目录），手机扫码上传，电脑自动从中间站下载收件。
+                </p>
+                <input
+                  v-model="relayUrlInput"
+                  class="qs-relay-input"
+                  placeholder="https://qt-relay.example.workers.dev"
+                  spellcheck="false"
+                />
+                <input
+                  v-model="relayKeyInput"
+                  class="qs-relay-input"
+                  type="password"
+                  placeholder="访问密钥（可选，与 Worker 的 RELAY_KEY 一致）"
+                />
+                <button class="qs-relay-create" :disabled="relaySaving || !status.running" @click="saveRelay(false)">
+                  <Icon name="zap" :size="13" />
+                  {{ relaySaving ? "正在保存…" : "保存中转站并生成二维码" }}
+                </button>
+                <p v-if="!status.running" class="qs-hint">请先开启快传服务。</p>
+              </template>
+            </template>
           </section>
 
           <section class="qs-card qs-devices">
@@ -735,7 +940,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div class="qs-inbox-foot">
-            收到的文件保存在本地 · 单文件上限 {{ status.maxFileMb }} MB · 只允许同一局域网设备访问
+            收到的文件保存在本地 · 单文件上限 {{ status.maxFileMb }} MB · 远程中转收件后立即删除中间站副本
           </div>
           </section>
         </div>
@@ -1071,6 +1276,126 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: stretch;
+}
+.qs-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 10px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--border);
+}
+.qs-mode-tab {
+  height: 30px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  transition: color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+.qs-mode-tab:hover {
+  color: var(--text);
+}
+.qs-mode-tab.active {
+  color: #fff;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(124, 140, 255, 0.28));
+  box-shadow: inset 0 0 0 1px rgba(124, 160, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+.qs-qr-relay {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), 0 0 0 4px rgba(56, 189, 248, 0.16);
+}
+.qs-relay-input {
+  width: 100%;
+  height: 34px;
+  margin-top: 7px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.qs-relay-input:focus {
+  border-color: rgba(124, 160, 255, 0.55);
+  box-shadow: 0 0 0 3px rgba(124, 140, 255, 0.12);
+}
+.qs-relay-create {
+  width: 100%;
+  height: 36px;
+  margin-top: 8px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #eaf4ff;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(124, 140, 255, 0.32));
+  border: 1px solid rgba(124, 160, 255, 0.36);
+  transition: filter 0.12s ease, transform 0.12s ease;
+}
+.qs-relay-create:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.qs-relay-create:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.qs-relay-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.qs-mini-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--border);
+  transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.qs-mini-btn:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(124, 140, 255, 0.16);
+  border-color: rgba(124, 160, 255, 0.35);
+}
+.qs-mini-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.qs-relay-err {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #ffc9c9;
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.26);
+}
+.qs-relay-cfg {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.qs-relay-cfg summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--muted);
+  user-select: none;
+}
+.qs-relay-cfg summary:hover {
+  color: var(--text-dim);
 }
 .qs-qr-wrap {
   align-self: center;

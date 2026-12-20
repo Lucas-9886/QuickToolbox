@@ -4,7 +4,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-[![Version](https://img.shields.io/badge/version-0.6.1-6c8cff)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.0-6c8cff)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6)](#)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB)](https://tauri.app)
 [![Vue](https://img.shields.io/badge/Vue-3.x-42b883)](https://vuejs.org)
@@ -21,7 +21,7 @@ Ten built-in tools ship out of the box as a starter kit and reference implementa
 
 - **Framework-first plugin architecture** — a single `PLUGINS` registry drives sidebar entries, home cards, the plugin market, live stat badges and dynamic view rendering. Pure frontend tools need **zero Rust**; backend tools add a Rust module and a typed `api.ts` wrapper.
 - **AI-ready extension workflow** — a clear plugin contract plus a copy-paste prompt template in [docs/ADD_PLUGIN.md](docs/ADD_PLUGIN.md) let Claude Code, Codex, Cursor, Copilot or any local AI agent add a tool safely.
-- **Local-first and private** — clipboard history, notes, translation history and settings live in a local `data.json`. No account, no telemetry; every built-in tool except translation works fully offline. QuickShare (LAN transfer) only talks to devices on your own network and never uses the internet.
+- **Local-first and private** — clipboard history, notes, translation history and settings live in a local `data.json`. No account, no telemetry; every built-in tool except translation works fully offline. QuickShare works directly on your LAN by default, and adds an optional self-hosted relay (single-file Cloudflare Worker + R2 template in `relay/`) only when you configure it for mobile-network transfers.
 - **Small and fast** — Tauri 2 + system WebView2, ~2.4 MB installer (~6.2 MB portable exe). The main window is created on demand and released about 3 seconds after hiding, keeping idle memory around 15–30 MB.
 - **Keyboard-first and non-intrusive** — double-tap `Ctrl` to summon by default (no global hotkey conflict with uTools or other launchers); every list supports arrow keys, Enter and shortcuts; a full keyboard workflow is available for clipboard, image viewer and screenshot editing.
 - **Aurora Glass design system** — layered glass cards, aurora gradients, subtle noise texture and consistent design tokens shared by the shell and every plugin.
@@ -30,11 +30,11 @@ Ten built-in tools ship out of the box as a starter kit and reference implementa
 
 | Plugin | Group | Capabilities |
 | --- | --- | --- |
-| **Screenshot** | Core | Native local capture: freeze-frame region selection; hover to highlight real windows with title & size, click to capture the whole window; 8-handle resize/move; magnifier with HEX color + pixel coordinates; rect / ellipse / arrow / pen / highlighter / mosaic / text / step counter, 8 colors + custom, 3 stroke widths, undo/redo; `Enter` copy (also added to clipboard history), `Ctrl+S` save PNG, `Ctrl+P` pin to desktop at the exact captured screen size (1:1 pure image, no canvas); full screen, 3/5 s delay, global hotkey and tray entry; frozen frames stay in memory as fast PNGs (no temp files) with rAF-coalesced overlay input |
+| **Screenshot** | Core | Native local capture: freeze-frame region selection; hover to highlight real windows with title & size, click to capture the whole window; 8-handle resize/move; magnifier with HEX color + pixel coordinates; rect / ellipse / arrow / pen / highlighter / mosaic / text / step counter, 8 colors + custom, 3 stroke widths, undo/redo; `Enter` copy (also added to clipboard history), `Ctrl+S` save PNG, `Ctrl+P` pin to desktop at the exact captured screen size (1:1 pure image, no canvas); full screen, 3/5 s delay, global hotkey and tray entry; frozen frames stay in memory as fast PNGs (no temp files); flicker-free DOM masks/selection/handles + a selection-sized annotation canvas + rAF-coalesced input (144 fps selection drag) |
 | **Clipboard** | Core | Records text/image history; keyboard-first: `↑/↓` select, `Enter` copy, `Space` preview, `Ctrl+1…9` quick copy, `Ctrl+D` favorite, `Del` delete, `Ctrl+F` search; tab counts, favorites pinned first, real image dimensions; image lightbox with pointer-anchored zoom, bounded pan + inertia, fit ↔ 1:1, multi-image navigation; pin as a frameless desktop note; pinned **images** open as a 1:1 pure-image window at their original on-screen size (no title bar, border or empty canvas — controls float in only on hover) with zoom/pan/drag-window/resize handles and restored position & size |
 | **Notes** | Core | Create / edit / delete / pin; 450 ms debounced autosave; local search; persisted locally |
 | **Translator** | Core | Auto zh ⇄ en direction; China-friendly free sources first: Caiyun → Google → MyMemory fallback; optional Baidu Translate (free quota), DeepL, OpenAI-compatible LLM (built-in presets for Zhipu GLM-4-Flash / SiliconFlow Qwen / DeepSeek / Ollama); history and one-click copy |
-| **QuickShare** | Network | LAN transfer between phone and PC with **no app install on the phone**: embedded HTTP server + responsive web page; pair by QR (one-time token, 120 s) or 6-digit code confirmed on the PC; send links/text/images/files from phone → PC, and text/links/files from PC → phone; streamed raw uploads up to 50 MB with progress; desktop inbox with filters, image lightbox, copy to clipboard history, save to Notes, save-as, pin and cleanup; per-device tokens stored as SHA-256 hashes, 8 failed pairings/min rate limit, filename sanitization |
+| **QuickShare** | Network | LAN transfer between phone and PC with **no app install on the phone**: embedded HTTP server + responsive web page; pair by QR (one-time token, 120 s) or 6-digit code confirmed on the PC; send links/text/images/files from phone → PC, and text/links/files from PC → phone; streamed raw uploads up to 50 MB with progress; desktop inbox with filters, image lightbox, copy to clipboard history, save to Notes, save-as, pin and cleanup; per-device tokens stored as SHA-256 hashes, 8 failed pairings/min rate limit, filename sanitization; optional **Remote Relay** mode for mobile data / other networks: self-hosted Cloudflare Worker + R2 template in `relay/`, 24 h QR room, streamed uploads, background PC polling, immediate relay-side deletion after receipt |
 | **Calculator** | Tool | `+ − × ÷ ^ ( ) %`, `pi`/`e`, `sqrt sin cos tan ln log abs round`, implicit multiplication; instant results; works directly in the home search box |
 | **Timestamp** | Tool | Unix seconds / milliseconds ↔ local time, with UTC, ISO 8601, weekday and one-click copy |
 | **Codec** | Tool | Base64 (UTF-8 safe, URL-safe and missing padding supported) and URL encode/decode, with reverse-swap |
@@ -45,9 +45,9 @@ Ten built-in tools ship out of the box as a starter kit and reference implementa
 
 ## Screenshots
 
-| QuickShare workbench | Phone web app (no install) |
-| --- | --- |
-| ![](docs/screenshots/quickshare.png) | ![](docs/screenshots/quickshare-mobile.png) |
+| QuickShare workbench (LAN) | Phone web app (LAN) | Phone web app (relay) |
+| --- | --- | --- |
+| ![](docs/screenshots/quickshare.png) | ![](docs/screenshots/quickshare-mobile.png) | ![](docs/screenshots/quickshare-relay-mobile.png) |
 
 | Clipboard (keyboard-first) | Image lightbox | Pinned image window (1:1) |
 | --- | --- | --- |
@@ -182,21 +182,22 @@ Build outputs:
 | Image lightbox | Click a thumbnail or press `Space`; mouse wheel / pinch zooms around the pointer; drag to pan when zoomed; `Fit` ↔ `1:1` (double-click, `0`/`1`/`+`/`-`); `←/→` or side buttons switch images; `Ctrl+C` copy, `Ctrl+P` pin, `Esc`/`Space`/click outside closes |
 | Pinned image window | Opens at its exact on-screen size (1:1) as a pure image window — no title bar, border or extra canvas; text pins keep the framed note. Hover to reveal floating controls (always-on-top, copy, close, zoom bar and resize handles); wheel zoom around pointer; drag to pan when zoomed, drag the image itself to move the window when not zoomed; double-click toggles Fit ↔ 1:1; `+/-/0/1` zoom; position and size are remembered (oversized images are clamped to the monitor). |
 | Screenshot | Global `Ctrl+Alt+A` (recordable or disable in Settings) or tray / workbench entry. Hover a window to highlight it, click to capture whole window; drag for region; move pointer for magnifier HEX & coordinates; annotation tools `V R E A P H M T N`; `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo; `Enter` copy, `Ctrl+S` save PNG, `Ctrl+P` pin to desktop; `Esc` / right-click cancels; workbench also offers full screen and 3/5 s delay |
-| QuickShare | Plugin Market → heart on **快传** → open it → **开启局域网快传**. Phone on the same Wi-Fi scans the QR (or opens the shown URL / copied invite link and enters the 6-digit code, then click **允许** on the PC) |
+| QuickShare | Plugin Market → heart on **快传** → open it → **开启局域网快传**. Phone on the same Wi-Fi scans the QR (or opens the shown URL / copied invite link and enters the 6-digit code, then click **允许** on the PC). For mobile data / other networks, switch to **远程中转** and configure a relay URL from `relay/README.md` |
 | Data location | Shown at the bottom of Settings (Windows: `%APPDATA%\com.quicktoolbox.desktop\` with `data.json` and `images/`). QuickShare files default to `D:\QuickToolbox\QuickShare\files` when `D:\QuickToolbox` exists, otherwise `%APPDATA%\com.quicktoolbox.desktop\quickshare\files`; override with `QUICKTOOLBOX_QUICKSHARE_DIR` |
 
 Screenshots are saved by default to `Pictures\QuickToolbox\Screenshots` as `QuickShot_YYYYMMDD_HHMMSS.png`. On Windows, if the portable directory `D:\QuickToolbox` exists, its `Screenshots` subfolder is preferred; you can also override the location with `QUICKTOOLBOX_SCREENSHOT_DIR` environment variable or pick another folder in the save dialog.
 
-### QuickShare (LAN transfer, phone ↔ PC)
+### QuickShare (LAN + optional remote relay, phone ↔ PC)
 
-QuickShare is built for the “I found a great link or photo on my phone and want it on my PC right now” workflow—without installing an app on the phone and without sending data through any cloud service.
+QuickShare is built for the “I found a great link or photo on my phone and want it on my PC right now” workflow—without installing an app on the phone. In the default LAN mode it never sends data through any cloud service; when the phone is on mobile data or another network, the optional **Remote Relay** mode stores items temporarily on a relay you deploy yourself and deletes them as soon as the PC receives them.
 
 1. **Turn it on** — add **快传** to the main menu from the Plugin Market, open it and click **开启局域网快传**. The backend binds `0.0.0.0` on the first free port starting at `17890` and prefers physical Wi-Fi/Ethernet private IPv4 addresses. On the first run, allow QuickToolbox on **Private networks** in the Windows Firewall prompt.
 2. **Pair once** — scan the QR code with the phone camera (one-time token, valid 120 s), or open `http://<PC-IP>:<port>` in the phone browser and type the 6-digit pairing code, then confirm **允许** on the PC. **复制配对链接** copies the one-time invite for sending through any chat app. Every paired device gets its own random 64-hex token; the PC stores only its SHA-256 hash. Remove a device at any time to revoke its token immediately.
 3. **Phone → PC** — the embedded mobile page is a single self-contained responsive web page: paste a link or text (title optional), or pick multiple photos/files (uploaded sequentially with progress, 50 MB per file). Links are detected automatically, the 60-second duplicate is collapsed, and incoming content appears instantly on the PC with a toast / auto-open.
 4. **Use it on the PC** — the inbox supports filters (all / link / text / image / file), unread state, mark-all-read, pin and “clear read” (pinned items are kept). Click a link/text row to copy it (it also enters clipboard history); click an image to open the built-in lightbox (wheel zoom around the pointer, drag to pan when zoomed, double-click 100% / 200%, `+`/`-`/`0`, `Esc` to close); files can be opened, saved as, or saved to Notes.
 5. **PC → phone** — type text or paste a link in **发送到手机**, or use **选择文件**. The phone sees it in the **电脑发来** tab (refreshes about every 2.5 s): links open in the phone browser, text can be copied, images preview inline, files download with one tap. Clearing the outbox also removes its files from disk.
-6. **Good to know** — pairing is remembered in the phone browser’s `localStorage` for that origin, so you can add the page to your Home Screen and keep using it; if the PC’s IP/port changes or the device is removed, pair again. Limits: 50 MB per file, 256 KB text, inbox 200 items, outbox 50 items. Phone and PC must be on the same LAN; nothing is uploaded to the internet. For automation, the device token issued to the phone can call the JSON API (`POST /api/v1/items`, `POST /api/v1/files?name=…`, `GET /api/v1/outbox`, `GET /api/v1/file/{id}`) with `Authorization: Bearer <token>`.
+6. **Good to know (LAN mode)** — pairing is remembered in the phone browser’s `localStorage` for that origin, so you can add the page to your Home Screen and keep using it; if the PC’s IP/port changes or the device is removed, pair again. Limits: 50 MB per file, 256 KB text, inbox 200 items, outbox 50 items. In LAN mode phone and PC must be on the same network and nothing is uploaded to the internet. For automation, the device token issued to the phone can call the JSON API (`POST /api/v1/items`, `POST /api/v1/files?name=…`, `GET /api/v1/outbox`, `GET /api/v1/file/{id}`) with `Authorization: Bearer <token>`.
+7. **Remote Relay (phone on mobile data / another network)** — deploy the single-file Cloudflare Worker + R2 relay from [`relay/cloudflare-worker.mjs`](relay/cloudflare-worker.mjs) by following [`relay/README.md`](relay/README.md) (paste into Cloudflare Dashboard, bind the R2 bucket as `BUCKET`, optionally add the `RELAY_KEY` secret). In QuickShare’s left card switch to **远程中转**, enter the relay URL (and access key if configured), and save: QuickToolbox creates a 24-hour room and shows a QR code valid for phones on any network. The embedded phone page uploads links/text/images/files; the PC polls about every 1.2 s, writes received items into the same inbox, and deletes each relay item + blob right after receipt. Refreshing creates a new room and deletes the old one; **停用** or stopping QuickShare deletes the remote room immediately. Limits: 50 MB per file, 256 KB text, 60 items per room, room TTL 24 h. Relay is store-and-forward (not end-to-end encrypted): operate it on your own Cloudflare account or self-host it behind HTTPS, and prefer LAN mode for sensitive content. For local testing run `node relay/dev-server.mjs --port 17999 --key my-secret` and use `http://127.0.0.1:17999` + `my-secret`.
 
 ## Architecture & Project Layout
 
@@ -214,6 +215,10 @@ QuickToolbox
 │  ├─ check.ps1              quality gate (typecheck + frontend build + cargo test)
 │  ├─ dev-env.ps1            optional toolchain path loader
 │  └─ gen-icon.mjs           dependency-free app icon generator
+├─ relay/
+│  ├─ cloudflare-worker.mjs  single-file Cloudflare Worker + R2 relay with embedded mobile upload page
+│  ├─ dev-server.mjs         local / self-hosted Node relay (in-memory R2 mock)
+│  └─ README.md              relay deployment, protocol & security notes
 ├─ src/                      frontend (Vue 3 + TypeScript)
 │  ├─ App.vue                shell: sidebar, dynamic plugin host, global keys, settings, toast
 │  ├─ core/                  types.ts · api.ts · actions.ts · imageViewer.ts · utils.ts · toast.ts
@@ -242,6 +247,7 @@ QuickToolbox
       ├─ screenshot.rs       native capture, window enumeration, qtshot protocol, overlay, save/pin
       ├─ quickshare/
       │  ├─ mod.rs           pairing service, Tauri commands, storage helpers, qtfile protocol
+      │  ├─ relay.rs         remote relay client, background poller, download/cleanup
       │  ├─ server.rs        embedded axum 0.8 LAN HTTP API + streaming uploads + downloads
       │  └─ mobile.html      self-contained responsive mobile web app (embedded in the binary)
       ├─ notes.rs            notes CRUD
@@ -252,27 +258,30 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full design (window
 
 ## Privacy & Local-first
 
-- **Works offline:** clipboard, notes, screenshot, calculator, timestamp, codec, JSON, password and QuickShare tools work without internet access. QuickShare only listens on the local network while you turn it on.
-- **Translation is the only external internet request:** only when you click Translate is the input text sent to the provider you selected (Caiyun / Google / MyMemory / Baidu / DeepL / custom OpenAI-compatible endpoint). API keys stay in local `data.json`.
+- **Works offline:** clipboard, notes, screenshot, calculator, timestamp, codec, JSON, password and QuickShare LAN mode work without internet access. Remote Relay only contacts the relay URL you explicitly configure; QuickShare LAN mode only listens on the local network while you turn it on.
+- **Translation is the only built-in external internet request:** only when you click Translate is the input text sent to the provider you selected (Caiyun / Google / MyMemory / Baidu / DeepL / custom OpenAI-compatible endpoint). API keys stay in local `data.json`.
 - **No account, no telemetry, no update beacons:** the project collects no usage data.
-- **QuickShare stays on your LAN:** the embedded HTTP server binds `0.0.0.0` on a private port so phones on the same Wi-Fi can reach it; nothing is uploaded to the internet and no third-party server is involved. All API routes except pairing require a per-device token (`Authorization: Bearer …`), QR invites are single-use and expire in 120 seconds, filenames are sanitized, and local file paths are never returned over HTTP.
+- **QuickShare LAN stays on your LAN:** the embedded HTTP server binds `0.0.0.0` on a private port so phones on the same Wi-Fi can reach it; nothing is uploaded to the internet and no third-party server is involved. All API routes except pairing require a per-device token (`Authorization: Bearer …`), QR invites are single-use and expire in 120 seconds, filenames are sanitized, and local file paths are never returned over HTTP.
+- **Remote Relay is self-hosted and short-lived:** when enabled, the phone uploads to the relay URL you configure; the relay stores only SHA-256 hashes of upload/admin tokens, the PC deletes each remote item + blob right after receipt, and stopping QuickShare deletes the remote room. The relay access key is stored only in local `data.json` and never returned to the UI. Relay is store-and-forward, not end-to-end encrypted—prefer LAN mode for sensitive content.
 - **Portable data:** everything lives in `%APPDATA%\com.quicktoolbox.desktop\` (`data.json` + `images/`). QuickShare files live under `D:\QuickToolbox\QuickShare\files` when that workspace folder exists, otherwise under the app data directory. Back up or delete those folders to migrate or reset.
 
 ## Quality
 
 - `.\scripts\check.ps1`: `vue-tsc --noEmit` → `vite build` → `cargo test --lib`; fails immediately if any step fails.
 - TypeScript `strict`, `noUnusedLocals` and `noUnusedParameters` enabled.
-- 18 Rust unit tests: atomic store round-trip, clipboard dedupe & trimming, pinned image 1:1 sizing (HiDPI + monitor clamp), default favorites, translation history, Caiyun/Baidu parsing & signing, language detection, corrupted-file fallback, QuickShare filename sanitization / MIME detection / link classification / list trimming / token hashing, and more.
+- 19 Rust unit tests: atomic store round-trip, clipboard dedupe & trimming, pinned image 1:1 sizing (HiDPI + monitor clamp), default favorites, translation history, Caiyun/Baidu parsing & signing, language detection, corrupted-file fallback, QuickShare filename sanitization / MIME detection / link classification / list trimming / token hashing / relay URL normalization, and more.
 - QuickShare v0.6.0 was verified end-to-end with a Windows PC build plus headless Chromium acting as the phone: QR-token auto pairing, manual code pairing with PC approval, link/text send & dedupe, multi-megabyte streamed uploads, outbox inline images & downloads, image lightbox zoom, clipboard-history integration, Notes export, device revocation, outbox cleanup, pairing rate limiting, 50 MB limit, path traversal rejection, and LAN-server auto-restart on app relaunch.
 - v0.6.1 was verified on a 3840×2160 @ 200% Windows PC: screenshot region overlay opened ~45% faster (cold 653→362 ms, warm 447→249 ms); pinned screenshot and pinned clipboard image both opened as 500×300 logical windows showing 1000×600 px images edge-to-edge at 100% with no header, controls hidden until hover; annotation undo/redo, magnifier and clipboard copy history all passed with zero console errors.
+- v0.7.0 was verified on the same 3840×2160 @ 200% Windows PC: screenshot overlay selection drag went from 30.9–36.6 fps to **144 fps** (p95 7.0 ms, 0 frames >20 ms) and annotation drawing also stayed at 144 fps; a 27-check overlay regression passed (DOM masks, 8 handles, move/resize, local annotation canvas, undo, text, pin export pixel check, copy history) with zero JS exceptions. Remote Relay passed 31/31 checks against the Node relay + in-memory R2 mock (link/text/2.3 MB image upload → inbox, byte-identical download, remote item/blob deletion, no duplicate polls, UI QR/config/refresh-room/drop, poller survives room replacement, wrong-key error, key clearing) and 8/8 checks in headless Chrome at 390×844 for the embedded phone upload page (link send + file upload progress + delivered state, no overflow, no JS errors).
 - Data writes use temp-file + atomic rename; a corrupted `data.json` falls back to defaults instead of crashing.
 - Verified on a real Windows machine at 3840×2160 with 200% scaling across the full regression checklist in `CHANGELOG.md`.
 
 ## Roadmap & Changelog
 
-- **v0.6.1 (current):** 1:1 pure-image pinned windows (screenshot / clipboard images) with hover-only controls, plus screenshot latency optimization (in-memory fast PNG cache, skipped redundant decoding, rAF-coalesced overlay interactions).
+- **v0.7.0 (current):** silky-smooth screenshot selection — replaced the full-screen redraw/interactive canvas with DOM masks, selection box & handles plus a selection-sized annotation canvas (selection drag 31→144 fps); QuickShare Remote Relay — optional self-hosted Cloudflare Worker + R2 relay and mobile upload page for phones on mobile data, with background polling, byte-verified streaming downloads and immediate remote cleanup.
+- **v0.6.1:** 1:1 pure-image pinned windows (screenshot / clipboard images) with hover-only controls, plus screenshot latency optimization (in-memory fast PNG cache, skipped redundant decoding, rAF-coalesced overlay interactions).
 - **v0.6.0:** QuickShare — LAN phone ↔ PC transfer with an embedded HTTP server, phone-free-install web app, one-time QR invites, 6-digit code pairing, streamed 50 MB uploads, desktop inbox with image lightbox and Notes/clipboard integration, and PC → phone outbox.
-- **v0.7.0:** dynamic plugin ecosystem, data backup/migration, more built-in utilities—see [docs/ROADMAP.md](docs/ROADMAP.md).
+- Next: dynamic plugin ecosystem, data backup/migration, more built-in utilities—see [docs/ROADMAP.md](docs/ROADMAP.md).
 - Historical changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
@@ -281,7 +290,7 @@ Issues and PRs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; new t
 
 ## Acknowledgements
 
-Inspired by uTools, Ditto, CopyQ and EcoPaste; QuickShare's LAN-sharing flow was informed by LocalSend and Snapdrop/PairDrop. This project is not affiliated with them. Built with [Tauri](https://tauri.app), [Vue](https://vuejs.org) and [Vite](https://vite.dev).
+Inspired by uTools, Ditto, CopyQ and EcoPaste; QuickShare's LAN-sharing flow was informed by LocalSend and Snapdrop/PairDrop, and its store-and-forward relay model by croc and Cloudflare Workers + R2 examples. This project is not affiliated with them. Built with [Tauri](https://tauri.app), [Vue](https://vuejs.org) and [Vite](https://vite.dev).
 
 ## License
 

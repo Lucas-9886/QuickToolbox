@@ -5,9 +5,11 @@
 //! - 配对后使用每设备独立 Bearer Token；支持发送链接/文本、流式上传图片/文件、电脑 → 手机发件箱
 //! - 收到的内容保存在本机收件箱，可复制（复用剪贴板历史）、存备忘录、灯箱预览、另存、打开
 
+pub mod relay;
 pub mod server;
 
 use crate::store::{new_id, now_ms, Note, ShareDevice, ShareItem};
+use relay::{RelayRoomState, RelayRoomView};
 use crate::{AppState, MAIN_LABEL};
 use if_addrs::get_if_addrs;
 use qrcode::render::svg;
@@ -345,6 +347,9 @@ struct Inner {
     pending: Vec<PendingPair>,
     shutdown: Option<oneshot::Sender<()>>,
     pair_failures: Vec<Instant>,
+    generation: u64,
+    relay_rooms: Vec<RelayRoomState>,
+    relay_error: String,
 }
 
 impl Default for Service {
@@ -365,12 +370,19 @@ impl Service {
                 pending: Vec::new(),
                 shutdown: None,
                 pair_failures: Vec::new(),
+                generation: 0,
+                relay_rooms: Vec::new(),
+                relay_error: String::new(),
             }),
         }
     }
 
     pub fn running(&self) -> bool {
         self.inner.lock().unwrap().running
+    }
+
+    pub fn current_generation(&self) -> u64 {
+        self.inner.lock().unwrap().generation
     }
 
     fn set_started(&self, port: u16, urls: Vec<String>, shutdown: oneshot::Sender<()>) -> bool {
@@ -386,10 +398,13 @@ impl Service {
         inner.pair_qr = None;
         inner.pending.clear();
         inner.pair_failures.clear();
+        inner.generation = inner.generation.wrapping_add(1);
+        inner.relay_rooms.clear();
+        inner.relay_error.clear();
         true
     }
 
-    fn stop(&self) -> bool {
+    fn stop(&self) -> (bool, Vec<RelayRoomState>) {
         let mut inner = self.inner.lock().unwrap();
         let was_running = inner.running;
         inner.running = false;
@@ -401,7 +416,10 @@ impl Service {
         inner.pair_code = None;
         inner.pair_qr = None;
         inner.pending.clear();
-        was_running
+        inner.generation = inner.generation.wrapping_add(1);
+        let rooms = std::mem::take(&mut inner.relay_rooms);
+        inner.relay_error.clear();
+        (was_running, rooms)
     }
 
     fn on_server_exit(&self) {
@@ -413,6 +431,71 @@ impl Service {
         inner.pair_qr = None;
         inner.pending.clear();
         inner.shutdown = None;
+        inner.generation = inner.generation.wrapping_add(1);
+        inner.relay_rooms.clear();
+        inner.relay_error.clear();
+    }
+
+    pub fn relay_active(&self, generation: u64) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner.running && inner.generation == generation
+    }
+
+    pub fn relay_rooms(&self) -> Vec<RelayRoomState> {
+        self.inner.lock().unwrap().relay_rooms.clone()
+    }
+
+    pub fn relay_room_view(&self) -> Option<RelayRoomView> {
+        self.inner.lock().unwrap().relay_rooms.first().map(|r| r.view())
+    }
+
+    pub fn has_relay_room(&self, room_id: &str) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .relay_rooms
+            .iter()
+            .any(|r| r.room_id == room_id)
+    }
+
+    pub fn replace_relay_room(&self, room: RelayRoomState) -> Vec<RelayRoomState> {
+        let mut inner = self.inner.lock().unwrap();
+        let old = std::mem::take(&mut inner.relay_rooms);
+        inner.relay_rooms.push(room);
+        old
+    }
+
+    pub fn clear_relay_rooms(&self) -> Vec<RelayRoomState> {
+        std::mem::take(&mut self.inner.lock().unwrap().relay_rooms)
+    }
+
+    pub fn remove_relay_room(&self, room_id: &str, err: Option<&str>) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        let before = inner.relay_rooms.len();
+        inner.relay_rooms.retain(|r| r.room_id != room_id);
+        let removed = inner.relay_rooms.len() != before;
+        if removed {
+            if let Some(msg) = err {
+                if !msg.is_empty() {
+                    inner.relay_error = msg.to_string();
+                }
+            }
+        }
+        removed
+    }
+
+    pub fn relay_error(&self) -> String {
+        self.inner.lock().unwrap().relay_error.clone()
+    }
+
+    pub fn set_relay_error(&self, msg: String) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.relay_error != msg {
+            inner.relay_error = msg;
+            true
+        } else {
+            false
+        }
     }
 
     fn ensure_pair_credentials(&self, now: i64) -> Option<(String, String, i64)> {
@@ -600,15 +683,22 @@ pub struct ShareStatus {
     pub computer_name: String,
     pub max_file_mb: u64,
     pub files_dir: String,
+    /// 已配置的远程中转站地址（空串表示未配置）
+    pub relay_url: String,
+    pub relay_key_set: bool,
+    pub relay_room: Option<RelayRoomView>,
+    pub relay_error: String,
 }
 
 fn status_snapshot(app: &AppHandle, state: &AppState) -> ShareStatus {
-    let (enabled, unread, device_count) = {
+    let (enabled, unread, device_count, relay_url, relay_key_set) = {
         let store = state.store.lock().unwrap();
         (
             store.data.quickshare.enabled,
             store.data.quickshare.inbox.iter().filter(|i| !i.read).count(),
             store.data.quickshare.devices.len(),
+            store.data.quickshare.relay_url.clone(),
+            !store.data.quickshare.relay_key.trim().is_empty(),
         )
     };
     let now = now_ms();
@@ -646,10 +736,14 @@ fn status_snapshot(app: &AppHandle, state: &AppState) -> ShareStatus {
         computer_name: computer_name(),
         max_file_mb: MAX_FILE_BYTES / (1024 * 1024),
         files_dir: files.to_string_lossy().to_string(),
+        relay_url,
+        relay_key_set,
+        relay_room: state.quickshare.relay_room_view(),
+        relay_error: state.quickshare.relay_error(),
     }
 }
 
-fn make_qr_svg(data: &str) -> String {
+pub(super) fn make_qr_svg(data: &str) -> String {
     let Ok(code) = QrCode::with_error_correction_level(data.as_bytes(), EcLevel::M) else {
         return String::new();
     };
@@ -750,6 +844,11 @@ pub async fn start_server(app: AppHandle) -> Result<ShareStatus, String> {
     }
     let ctx = server::ServerCtx { app: app.clone() };
     let router = server::router(ctx);
+    let poll_gen = state.quickshare.current_generation();
+    let poll_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        relay::poll_loop(poll_app, poll_gen).await;
+    });
     let exit_handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = axum::serve(listener, router)
@@ -771,10 +870,27 @@ pub async fn start_server(app: AppHandle) -> Result<ShareStatus, String> {
 
 pub fn stop_server(app: &AppHandle) {
     if let Some(st) = app.try_state::<AppState>() {
-        if st.quickshare.stop() {
+        let (was_running, rooms) = st.quickshare.stop();
+        for room in rooms {
+            tauri::async_runtime::spawn(async move {
+                relay::delete_room(&room).await;
+            });
+        }
+        if was_running {
             let _ = app.emit("quickshare-changed", ());
         }
     }
+}
+
+/// 从 Service 移除一个远程房间并记录错误（供轮询任务调用），返回是否确实移除了房间
+pub(super) fn relay_remove_room(app: &AppHandle, room_id: &str, err: Option<&str>) -> bool {
+    if let Some(st) = app.try_state::<AppState>() {
+        if st.quickshare.remove_relay_room(room_id, err) {
+            let _ = app.emit("quickshare-changed", ());
+            return true;
+        }
+    }
+    false
 }
 
 /// 启动时若用户上次开启了快传，则自动恢复局域网服务
@@ -923,6 +1039,97 @@ pub async fn quickshare_set_enabled(app: AppHandle, enabled: bool) -> Result<Sha
         let _ = app.emit("quickshare-changed", ());
         Ok(status_snapshot(&app, &state))
     }
+}
+
+#[tauri::command]
+pub fn quickshare_set_relay(
+    app: AppHandle,
+    state: State<AppState>,
+    url: String,
+    key: Option<String>,
+    clear_key: Option<bool>,
+) -> Result<ShareStatus, String> {
+    let normalized = relay::normalize_relay_url(&url)?;
+    let url_changed = {
+        let mut store = state.store.lock().unwrap();
+        let q = &mut store.data.quickshare;
+        let changed = q.relay_url != normalized;
+        q.relay_url = normalized;
+        if clear_key.unwrap_or(false) {
+            q.relay_key.clear();
+        } else if let Some(k) = key {
+            let k = k.trim();
+            if !k.is_empty() {
+                q.relay_key = k.to_string();
+            }
+        }
+        store.save()?;
+        changed
+    };
+    if url_changed {
+        state.quickshare.set_relay_error(String::new());
+        for room in state.quickshare.clear_relay_rooms() {
+            tauri::async_runtime::spawn(async move {
+                relay::delete_room(&room).await;
+            });
+        }
+    }
+    let _ = app.emit("quickshare-changed", ());
+    Ok(status_snapshot(&app, &state))
+}
+
+#[tauri::command]
+pub async fn quickshare_create_relay_room(app: AppHandle) -> Result<ShareStatus, String> {
+    let (running, url, key) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        (
+            state.quickshare.running(),
+            store.data.quickshare.relay_url.clone(),
+            store.data.quickshare.relay_key.clone(),
+        )
+    };
+    if !running {
+        return Err("请先开启快传，再创建远程收件二维码".into());
+    }
+    if url.trim().is_empty() {
+        return Err("请先填写并保存中转站地址".into());
+    }
+    let created = relay::create_room(&url, &key).await?;
+    let share_url = format!("{}/r/{}#{}", url, created.room_id, created.upload_token);
+    let qr_svg = make_qr_svg(&share_url);
+    let room = RelayRoomState {
+        relay_url: url,
+        relay_key: key,
+        room_id: created.room_id,
+        admin_token: created.admin_token,
+        share_url,
+        qr_svg,
+        expires_at: created.expires_at,
+        created_at: now_ms(),
+    };
+    let state = app.state::<AppState>();
+    let old_rooms = state.quickshare.replace_relay_room(room);
+    state.quickshare.set_relay_error(String::new());
+    for old in old_rooms {
+        tauri::async_runtime::spawn(async move {
+            relay::delete_room(&old).await;
+        });
+    }
+    let _ = app.emit("quickshare-changed", ());
+    Ok(status_snapshot(&app, &state))
+}
+
+#[tauri::command]
+pub fn quickshare_drop_relay_room(app: AppHandle, state: State<AppState>) -> Result<ShareStatus, String> {
+    state.quickshare.set_relay_error(String::new());
+    for room in state.quickshare.clear_relay_rooms() {
+        tauri::async_runtime::spawn(async move {
+            relay::delete_room(&room).await;
+        });
+    }
+    let _ = app.emit("quickshare-changed", ());
+    Ok(status_snapshot(&app, &state))
 }
 
 #[tauri::command]
