@@ -4,6 +4,14 @@
   "version": "0.5.0",
   "description": "本地优先、AI 原生可扩展的桌面效率工具箱框架（Tauri 2 + Vue 3）：剪贴板 / 备忘录 / 翻译 / 高级截屏 + 5 个离线小工具",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lucas-9886/QuickToolbox.git"
+  },
+  "homepage": "https://github.com/Lucas-9886/QuickToolbox#readme",
+  "bugs": {
+    "url": "https://github.com/Lucas-9886/QuickToolbox/issues"
+  },
   "keywords": ["tauri", "vue", "productivity", "toolbox", "launcher", "clipboard", "screenshot", "ai-native", "windows"],
   "type": "module",
   "scripts": {

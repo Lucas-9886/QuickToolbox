@@ -10,15 +10,6 @@ import { api, errText } from "@/core/api";
 import { toast, toastKind, toastMessage } from "@/core/toast";
 import type { PluginId, Settings } from "@/core/types";
 import { DEFAULT_FAVORITES, PLUGINS } from "@/plugins/registry";
-import ClipboardView from "@/plugins/clipboard/ClipboardView.vue";
-import NotesView from "@/plugins/notes/NotesView.vue";
-import TranslateView from "@/plugins/translator/TranslateView.vue";
-import ScreenshotView from "@/plugins/screenshot/ScreenshotView.vue";
-import CalculatorView from "@/plugins/calculator/CalculatorView.vue";
-import TimestampView from "@/plugins/timestamp/TimestampView.vue";
-import CodecView from "@/plugins/codec/CodecView.vue";
-import JsonView from "@/plugins/json/JsonView.vue";
-import PasswordView from "@/plugins/password/PasswordView.vue";
 import HomeView from "@/views/HomeView.vue";
 import MarketView from "@/views/MarketView.vue";
 
@@ -56,6 +47,17 @@ const translateSeq = ref(0);
 let unlisten: UnlistenFn | undefined;
 
 const visiblePlugins = computed(() => PLUGINS.filter((p) => favorites.value.includes(p.id)));
+/** 当前激活的插件（由注册表驱动动态渲染，新增工具不需要改动本文件） */
+const activePlugin = computed(() => PLUGINS.find((p) => p.id === active.value));
+/** 切换翻译预填文本时重建视图；其它插件按 id 切换即可 */
+const viewKey = computed(() => (active.value === "translator" ? `translator:${translateSeq.value}` : active.value));
+/** 传给插件视图的可选打开上下文（仅 clipboard / notes / translator 使用） */
+const activeProps = computed<Record<string, unknown>>(() => {
+  if (active.value === "clipboard") return { initialQuery: clipboardQuery.value };
+  if (active.value === "notes") return { initialNoteId: notesTarget.value };
+  if (active.value === "translator") return { initialText: translatePrefill.value };
+  return {};
+});
 
 const currentTitle = computed(() => {
   if (active.value === "home") return "QuickToolbox";
@@ -238,19 +240,12 @@ onBeforeUnmount(() => {
           @changed="onFavoritesChanged"
           @open="openPlugin"
         />
-        <ClipboardView v-else-if="active === 'clipboard'" :initial-query="clipboardQuery" />
-        <NotesView v-else-if="active === 'notes'" :initial-note-id="notesTarget" />
-        <TranslateView
-          v-else-if="active === 'translator'"
-          :key="translateSeq"
-          :initial-text="translatePrefill"
+        <component
+          :is="activePlugin.view"
+          v-else-if="activePlugin"
+          :key="viewKey"
+          v-bind="activeProps"
         />
-        <ScreenshotView v-else-if="active === 'screenshot'" />
-        <CalculatorView v-else-if="active === 'calculator'" />
-        <TimestampView v-else-if="active === 'timestamp'" />
-        <CodecView v-else-if="active === 'codec'" />
-        <JsonView v-else-if="active === 'json'" />
-        <PasswordView v-else-if="active === 'password'" />
       </section>
     </div>
 

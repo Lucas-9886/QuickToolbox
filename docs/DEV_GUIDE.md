@@ -75,8 +75,8 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 2. 涉及数据模型 / 命令 / 事件改动时，同步更新 `docs/ARCHITECTURE.md` 对应契约
 3. 改代码：
    - Rust：`src-tauri\src\{store,clipboard,notes,translate,lib}.rs`；纯逻辑写单元测试（`cargo test --lib`）
-   - 前端：`src\plugins\<插件>\*View.vue` + `src\plugins\registry.ts` + `src\core\{types,api}.ts`
-   - 新增插件严格按 `docs/ADD_PLUGIN.md` 的清单接入（同时参考 `docs/ARCHITECTURE.md` 第 7 节）
+   - 前端：`src\plugins\<插件>\*View.vue` + `src\plugins\registry.ts`（import 视图并在 `PLUGINS` 加一条含 `view`/`stat` 的清单）+ 需要时 `src\core\{types,api}.ts`
+   - 新增插件严格按 `docs/ADD_PLUGIN.md` 接入：纯前端小工具只需「视图 + registry 一条」；`App.vue` / `HomeView.vue` / `MarketView.vue` / `types.ts` 不再需要为每个插件改动
 4. 跑 `.\scripts\check.ps1`
 5. `npm run tauri:build` 后真机验收（第 6 节），改 `CHANGELOG.md`
 6. `git add -A && git commit`；截图更新到 `docs\screenshots\`

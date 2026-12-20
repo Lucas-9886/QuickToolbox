@@ -1,4 +1,38 @@
-// 纯函数工具：时间格式化、防抖、文本处理
+// 纯函数工具：时间格式化、防抖、文本处理（无副作用，可在任意插件中复用）
+
+function pad(n: number, len = 2): string {
+  return String(n).padStart(len, "0");
+}
+
+/** 本地时间：YYYY-MM-DD HH:mm:ss（可选毫秒） */
+export function formatDateTime(ms: number, withMs = false): string {
+  const d = new Date(ms);
+  const base = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(
+    d.getMinutes(),
+  )}:${pad(d.getSeconds())}`;
+  return withMs ? `${base}.${pad(d.getMilliseconds(), 3)}` : base;
+}
+
+/** UTC 时间：YYYY-MM-DD HH:mm:ss UTC */
+export function formatUtcDateTime(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(
+    d.getUTCMinutes(),
+  )}:${pad(d.getUTCSeconds())} UTC`;
+}
+
+/** 中文星期：周日 … 周六 */
+export function weekdayName(ms: number): string {
+  return `周${"日一二三四五六"[new Date(ms).getDay()]}`;
+}
+
+/** `<input type="datetime-local">` 可用的本地时间值：YYYY-MM-DDTHH:mm:ss */
+export function toLocalInputValue(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(
+    d.getMinutes(),
+  )}:${pad(d.getSeconds())}`;
+}
 
 /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 HH:mm / MM-DD HH:mm / YYYY-MM-DD */
 export function formatTime(ts: number, now: number = Date.now()): string {
@@ -25,22 +59,10 @@ export function formatClock(ts: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-function pad(n: number): string {
-  return n < 10 ? `0${n}` : `${n}`;
-}
-
 /** 单行截断 */
 export function oneLine(text: string, max: number): string {
   const s = text.replace(/\s+/g, " ").trim();
   return s.length > max ? `${s.slice(0, max)}…` : s;
-}
-
-/** 本地语种猜测（仅用于界面提示，真正翻译由后端检测） */
-export function guessLang(text: string): "zh-CN" | "en" {
-  const cjk = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
-  const letters = (text.match(/[a-zA-Z]/g) ?? []).length;
-  if (cjk === 0) return "en";
-  return cjk * 5 >= Math.max(1, cjk + letters) ? "zh-CN" : "en";
 }
 
 export function langName(code: string): string {

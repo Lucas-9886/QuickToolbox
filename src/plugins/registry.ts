@@ -1,11 +1,28 @@
-// 插件注册表：主框架只认识这张表，新增插件 = 在这里登记一项 + 提供对应视图
+// 插件注册表（唯一插件清单）：主框架只认识这张表。
+// 新增工具 = 写一个 Vue 视图 + 在这里登记一项；ToolPluginId 会从 PLUGINS 自动推导。
+import type { Component } from "vue";
 import type { IconName } from "@/components/icons";
-import type { ToolPluginId } from "@/core/types";
+import ClipboardView from "@/plugins/clipboard/ClipboardView.vue";
+import NotesView from "@/plugins/notes/NotesView.vue";
+import TranslateView from "@/plugins/translator/TranslateView.vue";
+import ScreenshotView from "@/plugins/screenshot/ScreenshotView.vue";
+import CalculatorView from "@/plugins/calculator/CalculatorView.vue";
+import TimestampView from "@/plugins/timestamp/TimestampView.vue";
+import CodecView from "@/plugins/codec/CodecView.vue";
+import JsonView from "@/plugins/json/JsonView.vue";
+import PasswordView from "@/plugins/password/PasswordView.vue";
 
 export type PluginGroup = "core" | "tool";
 
+/** 注入给插件 stat 回调的实时统计（插件按需读取） */
+export interface PluginStats {
+  clipboardCount: number;
+  notesCount: number;
+  translateCount: number;
+}
+
 export interface PluginMeta {
-  id: ToolPluginId;
+  id: string;
   name: string;
   tagline: string;
   description: string;
@@ -14,9 +31,18 @@ export interface PluginMeta {
   accent: string;
   /** 分组：核心插件 / 离线小工具（用于插件市场分区） */
   group: PluginGroup;
+  /** 工具视图组件；主框架通过 <component :is> 动态渲染，新增工具无需改 App.vue */
+  view: Component;
+  /** 首页卡片底部徽标：静态文案或按实时统计生成 */
+  stat?: string | ((stats: PluginStats) => string);
 }
 
-export const PLUGINS: PluginMeta[] = [
+/** 保留字面量 id 类型：新增一项后 ToolPluginId 自动包含新 id */
+function definePlugins<const T extends readonly PluginMeta[]>(plugins: T): T {
+  return plugins;
+}
+
+export const PLUGINS = definePlugins([
   {
     id: "clipboard",
     name: "剪贴板",
@@ -25,6 +51,8 @@ export const PLUGINS: PluginMeta[] = [
     icon: "clipboard",
     accent: "#6c8cff",
     group: "core",
+    view: ClipboardView,
+    stat: (s) => `${s.clipboardCount} 条记录`,
   },
   {
     id: "notes",
@@ -34,6 +62,8 @@ export const PLUGINS: PluginMeta[] = [
     icon: "note",
     accent: "#f5b545",
     group: "core",
+    view: NotesView,
+    stat: (s) => `${s.notesCount} 篇笔记`,
   },
   {
     id: "translator",
@@ -43,6 +73,8 @@ export const PLUGINS: PluginMeta[] = [
     icon: "translate",
     accent: "#3ddc97",
     group: "core",
+    view: TranslateView,
+    stat: (s) => `${s.translateCount} 条记录`,
   },
   {
     id: "screenshot",
@@ -52,6 +84,8 @@ export const PLUGINS: PluginMeta[] = [
     icon: "screenshot",
     accent: "#5cc8ff",
     group: "core",
+    view: ScreenshotView,
+    stat: "区域 · 整屏 · 延时",
   },
   {
     id: "calculator",
@@ -61,6 +95,8 @@ export const PLUGINS: PluginMeta[] = [
     icon: "calculator",
     accent: "#ff8a5c",
     group: "tool",
+    view: CalculatorView,
+    stat: "支持函数与百分号",
   },
   {
     id: "timestamp",
@@ -70,6 +106,8 @@ export const PLUGINS: PluginMeta[] = [
     icon: "clock",
     accent: "#5cc8ff",
     group: "tool",
+    view: TimestampView,
+    stat: "秒 / 毫秒双向换算",
   },
   {
     id: "codec",
@@ -79,6 +117,8 @@ export const PLUGINS: PluginMeta[] = [
     icon: "code",
     accent: "#a78bfa",
     group: "tool",
+    view: CodecView,
+    stat: "UTF-8 安全 · 本地处理",
   },
   {
     id: "json",
@@ -88,6 +128,8 @@ export const PLUGINS: PluginMeta[] = [
     icon: "braces",
     accent: "#4ade80",
     group: "tool",
+    view: JsonView,
+    stat: "错误行列定位",
   },
   {
     id: "password",
@@ -97,16 +139,29 @@ export const PLUGINS: PluginMeta[] = [
     icon: "key",
     accent: "#f472b6",
     group: "tool",
+    view: PasswordView,
+    stat: "crypto 随机 · 强度评估",
   },
-];
+]);
+
+/** 所有可收藏到主菜单的工具 id（从 PLUGINS 自动推导，无需手工维护联合类型） */
+export type ToolPluginId = (typeof PLUGINS)[number]["id"];
+
+/** 注册表中一项插件的完整类型（保留字面量 id，供 HomeView 等组件做精确事件类型） */
+export type RegisteredPlugin = (typeof PLUGINS)[number];
+
+export const GROUP_ORDER: PluginGroup[] = ["core", "tool"];
 
 export const GROUP_META: Record<PluginGroup, { title: string; desc: string }> = {
   core: { title: "核心插件", desc: "默认加入主菜单的核心工具" },
   tool: { title: "离线小工具", desc: "按需点亮爱心，把常用的小工具加进主菜单" },
 };
 
+/** 默认加入主菜单的插件（需与 src-tauri/src/store.rs::default_favorite_plugins 保持一致） */
 export const DEFAULT_FAVORITES: ToolPluginId[] = ["clipboard", "notes", "translator", "screenshot"];
 
-export function pluginById(id: string): PluginMeta | undefined {
-  return PLUGINS.find((p) => p.id === id);
+/** 首页卡片徽标文案：统一由注册表提供，HomeView 不再按插件 id 写 switch */
+export function pluginStat(plugin: PluginMeta, stats: PluginStats): string {
+  if (typeof plugin.stat === "function") return plugin.stat(stats);
+  return plugin.stat ?? "";
 }

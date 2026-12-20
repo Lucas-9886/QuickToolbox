@@ -1,31 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "@/components/Icon.vue";
-import { api, errText } from "@/core/api";
-import { toast } from "@/core/toast";
-
-function pad(n: number, len = 2): string {
-  return String(n).padStart(len, "0");
-}
-
-function fmtLocal(ms: number, withMs = false): string {
-  const d = new Date(ms);
-  const base = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(
-    d.getMinutes(),
-  )}:${pad(d.getSeconds())}`;
-  return withMs ? `${base}.${pad(d.getMilliseconds(), 3)}` : base;
-}
-
-function fmtUtc(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(
-    d.getUTCMinutes(),
-  )}:${pad(d.getUTCSeconds())} UTC`;
-}
-
-function weekday(ms: number): string {
-  return "周" + "日一二三四五六"[new Date(ms).getDay()];
-}
+import { copyWithToast as copy } from "@/core/actions";
+import { formatDateTime, formatUtcDateTime, toLocalInputValue, weekdayName } from "@/core/utils";
 
 const tzLabel = (() => {
   const off = -new Date().getTimezoneOffset() / 60;
@@ -47,7 +24,7 @@ onBeforeUnmount(() => {
 });
 
 const nowSec = computed(() => Math.floor(now.value / 1000));
-const nowDate = computed(() => `${fmtLocal(now.value)} ${weekday(now.value)} · ${tzLabel}`);
+const nowDate = computed(() => `${formatDateTime(now.value)} ${weekdayName(now.value)} · ${tzLabel}`);
 
 // ---- 时间戳 → 日期 ----
 const tsInput = ref(String(Math.floor(Date.now() / 1000)));
@@ -69,10 +46,10 @@ const tsRows = computed(() => {
   const ms = tsResult.value.ms;
   if (ms === null) return [];
   return [
-    { label: "本地时间", value: fmtLocal(ms, true) },
-    { label: "UTC 时间", value: fmtUtc(ms) },
+    { label: "本地时间", value: formatDateTime(ms, true) },
+    { label: "UTC 时间", value: formatUtcDateTime(ms) },
     { label: "ISO 8601", value: new Date(ms).toISOString() },
-    { label: "星期", value: weekday(ms) },
+    { label: "星期", value: weekdayName(ms) },
   ];
 });
 
@@ -81,14 +58,7 @@ function useNowTimestamp() {
 }
 
 // ---- 日期 → 时间戳 ----
-function toLocalInput(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(
-    d.getMinutes(),
-  )}:${pad(d.getSeconds())}`;
-}
-
-const dateInput = ref(toLocalInput(Date.now()));
+const dateInput = ref(toLocalInputValue(Date.now()));
 const dateMs = computed<number | null>(() => {
   if (!dateInput.value) return null;
   const ms = new Date(dateInput.value).getTime();
@@ -96,16 +66,7 @@ const dateMs = computed<number | null>(() => {
 });
 
 function useNowDate() {
-  dateInput.value = toLocalInput(Date.now());
-}
-
-async function copy(text: string, label = "已复制") {
-  try {
-    await api.copyText(text);
-    toast(label, "success");
-  } catch (e) {
-    toast(errText(e), "error");
-  }
+  dateInput.value = toLocalInputValue(Date.now());
 }
 </script>
 
@@ -194,8 +155,8 @@ async function copy(text: string, label = "已复制") {
           </div>
           <div class="kv-row">
             <span class="kv-label">星期</span>
-            <span class="kv-value">{{ weekday(dateMs) }} · {{ tzLabel }}</span>
-            <button class="icon-btn" title="复制日期" @click="copy(fmtLocal(dateMs), '本地时间已复制')">
+            <span class="kv-value">{{ weekdayName(dateMs) }} · {{ tzLabel }}</span>
+            <button class="icon-btn" title="复制日期" @click="copy(formatDateTime(dateMs), '本地时间已复制')">
               <Icon name="copy" :size="14" />
             </button>
           </div>

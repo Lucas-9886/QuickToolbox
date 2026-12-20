@@ -1,8 +1,8 @@
 # QuickToolbox 架构设计
 
-> 目标：做一个「本地可用、足够轻量、照着 uTools 形态来」的效率工具箱。
-> 核心是四个插件：剪贴板（含置顶到桌面、图片放大预览）、备忘录、翻译（国内免费源优先）、高级截屏（框选标注 / 智能选窗 / 放大镜取色 / 钉桌面）；
-> 另有计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具（通过插件市场按需加入主菜单）。除翻译外全部离线运行。
+> 目标：做一个**本地优先、AI 原生可扩展的桌面小工具框架**——主框架负责启动器外壳，工具以插件形式接入。
+> 内置 4 个核心插件：剪贴板（置顶到桌面、图片灯箱）、备忘录、翻译（国内免费源优先）、高级截屏（框选标注 / 智能选窗 / 放大镜取色 / 钉桌面）；
+> 以及计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具（通过插件市场按需加入主菜单）。除翻译外全部离线运行。
 
 ## 1. 总览
 
@@ -39,22 +39,27 @@
 │  App.vue                                                                              │
 │   ├─ 通过窗口 label 识别独立窗口：pin-* → PinView；shot-overlay-<i> → ScreenshotOverlay；shot-countdown-<n> → ScreenshotCountdown；其余为主面板外壳│
 │   ├─ 读取 settings.favoritePlugins → 左侧栏仅显示收藏的插件 + 分隔线 + 插件市场按钮   │
-│   ├─ 视图路由：HomeView / MarketView / ClipboardView / NotesView / TranslateView / ScreenshotView / 5 个小工具│
+│   ├─ 动态插件宿主：<component :is="activePlugin.view"> 由 registry.ts 的 view 字段驱动   │
+│   ├─ 仅 HomeView / MarketView 为框架视图；新增工具无需修改 App.vue                      │
 │   ├─ 全局键盘：Esc 关闭弹窗 → 返回首页 → 收起窗口                                      │
 │   └─ 监听事件 "navigate"（托盘菜单触发跳转，支持 "market"）                             │
 │                                                                                       │
 │  core/api.ts   所有 invoke 命令的唯一封装（类型安全）                                  │
-│  core/types.ts 与 Rust serde camelCase 结构一一对应                                    │
+│  core/types.ts 与 Rust serde camelCase 结构一一对应（PluginId 从 PLUGINS 自动推导）     │
+│  core/actions.ts copyWithToast 等共享交互动作（统一错误处理与 toast）                   │
+│  core/utils.ts  时间格式化 / 防抖 / 文本处理纯函数                                     │
 │  core/imageViewer.ts 可复用图片缩放/平移引擎（指针锚点缩放、边界约束+惯性、双指捏合）    │
 │  components/PinView.vue 置顶便签窗：图片滚轮缩放/平移/适应态拖整窗/8 向缩放把手          │
 │  plugins/clipboard/ClipboardView.vue 剪贴板：键盘优先列表 · 文本全文预览 · 图片灯箱      │
-│  plugins/registry.ts  插件元数据注册表（9 个插件，group: core|tool，DEFAULT_FAVORITES） │
+│  plugins/registry.ts 唯一插件清单：PluginMeta{id,name,tagline,description,icon,accent,   │
+│                     group,view,stat?} + GROUP_ORDER/GROUP_META/DEFAULT_FAVORITES       │
 │  components/ScreenshotOverlay.vue   双 canvas 覆盖层编辑器（框选 / 窗口识别 / 标注 / 放大镜 / 导出）│
 │  components/ScreenshotCountdown.vue 延时倒计时小窗（SVG 环 + 取消）                     │
 │  views/MarketView.vue  插件市场（爱心收藏、恢复默认、打开）                             │
 │  components/SettingsModal.vue  快捷键录制器 / 预设 chips / 启动与性能 / 翻译引擎配置     │
 │  plugins/calculator/eval.ts  算式求值器（递归下降，首页统一搜索共用）                   │
 │  plugins/{timestamp,codec,json,password}  纯前端离线工具（无需后端命令）               │
+│  styles/global.css → base.css → theme-aurora.css → screenshot.css → clipboard-viewer.css│
 └───────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -205,20 +210,25 @@
 16. **`CAPTURING` 状态机与一次性清理**：`start_capture` 入口 `swap(true)` 占用状态；后台线程开始时只能调用 `clear_session_dir()` 删除旧会话临时目录，**不能**调用 `cleanup_session`（后者会把 `CAPTURING` 复位为 false，导致新会话刚开始就失去重入保护）；只有真正取消/关闭/全部覆盖层销毁后的兜底清理才复位 `CAPTURING`。
 17. **图片查看器引擎（v0.5.0）**：`src/core/imageViewer.ts` 被灯箱与置顶图片窗共用。zoom 语义为 CSS 比例（1 = 图片 1px 对应 1 CSS px，`fit = min(舞台/图片, 1)` 小图不放大）；`target / cur` 双状态 + rAF 指数平滑（`TAU=42ms`）；缩放锚点公式 `u=(q-target)/s0 → target'=q-u*s1`（q 为相对舞台中心坐标），因此滚轮/按钮/双指捏合都保持指针下像素不动；平移范围按 `±max(0,(图片*zoom-舞台)/2)` 约束，小轴居中、大轴拖到边缘；拖动 1:1 直出并记录速度做 150ms 衰减惯性；`ResizeObserver` 在适应态跟随窗口重算 fit，非适应态仅 clamp；切换图片/尺寸变化通过 `watch(sizeRef)` 重置到适应。灯箱与置顶窗仅负责 DOM 事件绑定与工具栏；置顶窗在 `!canPan` 时把单指拖动转为 `startDragging()` 移动窗口，在 `canPan` 时交给引擎平移，窗口尺寸变化仍由 `Resized` 事件按逻辑像素持久化。
 18. **剪贴板列表键盘优先（v0.5.0）**：`ClipboardView.vue` 在 window 上注册 capture 级弹层键盘处理（灯箱/文本预览，优先于 App.vue 的 Esc 返回首页）与普通级列表快捷键；列表加载时收藏优先排序（`pinned desc, createdAt desc`），标签页计数来自一次额外的全量 `clipboard_list(null, "all")`；图片尺寸由 `imageDataUrl` 解码后缓存到 `imgMeta`；鼠标点击侧栏/标签按钮后，方向键移动选中会主动 blur 非搜索框元素，避免 `button` 吞掉空格/回车。全文预览仅存内存 `textPeek`，不新增后端命令。
+19. **单注册表插件框架（开源版整理）**：`plugins/registry.ts` 一处同时持有元数据、`view` 组件与 `stat` 回调，`ToolPluginId` / `RegisteredPlugin` 由 `PLUGINS` 自动推导；`App.vue` 只保留 HomeView / MarketView 两个框架分支，其余插件用 `<component :is="activePlugin.view" :key="viewKey" v-bind="activeProps">` 动态渲染（`activeProps` 仅向 clipboard / notes / translator 传递可选打开上下文，`viewKey` 在翻译预填时递增以重建视图）。首页徽标统一走 `pluginStat()`，复制与日期工具抽到 `core/actions.ts` / `core/utils.ts`，全局样式按层叠顺序拆为 `base → theme-aurora → screenshot → clipboard-viewer`，主框架不再感知任何具体工具的视图或统计逻辑。
 
 ## 7. 插件机制：如何新增一个插件
 
-当前插件为**静态注册 + 本地插件市场收藏**（编译进同一个小体积前端包，本地即用、零加载开销；市场不联网，爱心收藏写入 `settings.favoritePlugins`，首页与侧栏只展示收藏项，未收藏的留在市场随时可加回）。共 9 个内置插件（core 4：剪贴板 / 备忘录 / 翻译 / 截屏；tool 5：计算器 / 时间戳 / 编解码 / JSON / 密码），`DEFAULT_FAVORITES = ["clipboard","notes","translator","screenshot"]`。纯前端工具（计算器 / 时间戳 / 编解码 / JSON / 密码）不需要任何 Rust 命令；需要后端能力的插件再补第 1、2 步：
+当前插件为**单注册表驱动 + 本地插件市场收藏**（视图组件与元数据一起登记在 `PLUGINS`，编译进同一个小体积前端包，本地即用、零加载开销；市场不联网，爱心收藏写入 `settings.favoritePlugins`，首页与侧栏只展示收藏项，未收藏的留在市场随时可加回）。共 9 个内置插件（core 4：剪贴板 / 备忘录 / 翻译 / 截屏；tool 5：计算器 / 时间戳 / 编解码 / JSON / 密码），`DEFAULT_FAVORITES = ["clipboard","notes","translator","screenshot"]`；`ToolPluginId` 与 `RegisteredPlugin` 均由 `PLUGINS` 自动推导。
 
-1. （可选）在 `src-tauri/src/` 新建模块实现命令，并在 `lib.rs` 的 `generate_handler!` 中登记；
-2. （可选）在 `src/core/api.ts` 增加类型化封装，`src/core/types.ts` 增加类型；
-3. 在 `src/core/types.ts` 的 `PluginId` 联合类型与 `src/components/icons.ts` 的图标集中登记新 id；在 `src/plugins/<name>/` 编写视图组件（根节点 `.view.tool-view`，参考现有插件；共享样式见 `global.css`）；
-4. 在 `src/plugins/registry.ts` 的 `PLUGINS` 中登记元数据（id / 名称 / 图标 / 主色 / group: core|tool）；需要默认出现在主菜单的再同步更新 `DEFAULT_FAVORITES` 与 `store.rs` 的 `default_favorite_plugins()`；
-5. 在 `App.vue` 中 import 视图并补一个 `v-else-if`（`rail` 自动遍历 `PLUGINS`，`isPluginId` 自动识别）；
-6. 在 `HomeView.vue` 的 `statText()` 增加统计文案；如需托盘入口，在 `lib.rs::build_tray` 中加菜单项并 `navigate(app, "<id>")`；
-7. 如希望首页统一搜索直达该工具，在 `HomeView.vue` 的 `rows` 计算属性中增加对应动作行（参考计算器与时间戳）。
+**纯前端插件的接入只有两步：**
 
-> 完整步骤、Rust 后端接法与可直接复制的 AI 提示词见 `docs/ADD_PLUGIN.md`。
+1. 新建 `src/plugins/<name>/<Name>View.vue`（根节点 `.view.tool-view`，复用 `copyWithToast` / `core/utils` / 公共样式与设计令牌，私有样式写 `<style scoped>`）；
+2. 在 `src/plugins/registry.ts` 中 import 视图并追加一条 `PluginMeta`：`id / name / tagline / description / icon / accent / group / view`，可选 `stat`（字符串或 `(stats) => string`，用于首页卡片徽标）。
+
+`App.vue` 通过 `<component :is="activePlugin.view">` 动态渲染，`HomeView` / `MarketView` / `types.ts` 均不需要改动；如需新图标，在 `src/components/icons.ts` 增加 `IconName` 与 `ICON_PATHS` 即可；如需默认进入主菜单，同步更新 `DEFAULT_FAVORITES` 与 `store.rs::default_favorite_plugins()`。完整步骤与 AI 提示词见 `docs/ADD_PLUGIN.md`。
+
+**需要后端能力时再补：**
+
+1. 在 `src-tauri/src/` 新建模块实现命令，并在 `lib.rs` 的 `generate_handler!` 中登记；
+2. 在 `src/core/api.ts` 增加类型化封装，`src/core/types.ts` 增加类型；持久化字段加到 `store.rs` 的 `DataFile` / `Settings` 并带 `#[serde(default)]`；
+3. 如需托盘入口，在 `lib.rs::build_tray` 中加一个菜单项并 `navigate(app, "<id>")`；如需首页统一搜索直达该工具，在 `HomeView.vue` 的 `rows` 计算属性中增加对应动作行（参考计算器与时间戳）。
+
 > 这样保证插件与宿主共享同一个 WebView、同一套设计系统与同一份数据文件，安装包只有几 MB。
 > 后续若需要「第三方插件市场」，可在 `core/` 之上抽象 `PluginManifest` 与动态加载层，现有内置插件可作为内置插件保持不动。
 

@@ -36,6 +36,14 @@
 - 置顶窗头部的按钮区阻止指针事件冒泡，避免点按钮误触发窗口拖动
 - 灯箱图片禁止原生拖拽与选中，拖动稳定不出现浏览器 ghost image
 
+### 工程与开源发布
+
+- **单注册表插件框架重构**：`plugins/registry.ts` 同时登记元数据、`view` 视图组件与 `stat` 徽标回调，`ToolPluginId` / `RegisteredPlugin` 自动推导；`App.vue` 改为 `<component :is="activePlugin.view">` 动态渲染，移除 9 个视图 import 与 10 个 `v-else-if` 分支；`HomeView` 删除 `statText()` switch；`MarketView` 使用 `GROUP_ORDER` 与预分组 computed；新增纯前端工具只需「一个 Vue 视图 + 一条 registry 清单」
+- **公共能力下沉**：新增 `core/actions.ts` 的 `copyWithToast()` 统一 7 处复制/错误处理样板；`core/utils.ts` 增加 `formatDateTime` / `formatUtcDateTime` / `weekdayName` / `toLocalInputValue`，供首页与时间戳插件共用；删除未使用的 `guessLang`、`pluginById`
+- **样式模块化**：`global.css` 拆为入口 + `base.css` / `theme-aurora.css` / `screenshot.css` / `clipboard-viewer.css`（保持层叠顺序，零视觉变更）
+- **开源文档与仓库整理**：`README.md` 默认英文、`README.zh-CN.md` 中文版（突出「小工具框架」定位与 AI 接入流程）；新增英文 `docs/ADD_PLUGIN.md`、`CONTRIBUTING.md`、`LICENSE`（MIT）；截屏默认目录支持 `QUICKTOOLBOX_SCREENSHOT_DIR`，其余环境回退系统图片目录；重拍脱敏截图（home / pin / screenshot-overlay / screenshot-countdown）；移除文档与本机相关的路径/备份信息
+- 仓库地址：<https://github.com/Lucas-9886/QuickToolbox>
+
 ### 验证
 
 - `.\scripts\check.ps1` 通过：`vue-tsc --noEmit` 0 错误、Vite 构建成功、`cargo test --lib` 12/12 通过

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import Icon from "@/components/Icon.vue";
-import { api, errText } from "@/core/api";
-import { toast } from "@/core/toast";
+import { copyWithToast } from "@/core/actions";
 
 const BASE_SETS = {
   upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -86,14 +85,9 @@ watch(
   { immediate: true },
 );
 
-async function copy() {
+function copy() {
   if (!password.value) return;
-  try {
-    await api.copyText(password.value);
-    toast("密码已复制到剪贴板", "success");
-  } catch (e) {
-    toast(errText(e), "error");
-  }
+  void copyWithToast(password.value, "密码已复制到剪贴板");
 }
 
 function noSet(): boolean {

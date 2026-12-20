@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import Icon from "@/components/Icon.vue";
-import { api, errText } from "@/core/api";
-import { toast } from "@/core/toast";
+import { copyWithToast } from "@/core/actions";
 
 type Mode = "base64" | "url";
 
@@ -66,14 +65,9 @@ function swap() {
   decode.value = !decode.value;
 }
 
-async function copyOutput() {
+function copyOutput() {
   if (!conv.value.ok || !conv.value.text) return;
-  try {
-    await api.copyText(conv.value.text);
-    toast("结果已复制", "success");
-  } catch (e) {
-    toast(errText(e), "error");
-  }
+  void copyWithToast(conv.value.text, "结果已复制");
 }
 
 function clearAll() {

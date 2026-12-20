@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue";
 import Icon from "@/components/Icon.vue";
-import { api, errText } from "@/core/api";
+import { copyWithToast } from "@/core/actions";
 import { toast } from "@/core/toast";
 import { debounce } from "@/core/utils";
 
@@ -80,14 +80,9 @@ function run(minify: boolean) {
   }
 }
 
-async function copyOutput() {
+function copyOutput() {
   if (!output.value) return;
-  try {
-    await api.copyText(output.value);
-    toast("结果已复制", "success");
-  } catch (e) {
-    toast(errText(e), "error");
-  }
+  void copyWithToast(output.value, "结果已复制");
 }
 
 function clearAll() {

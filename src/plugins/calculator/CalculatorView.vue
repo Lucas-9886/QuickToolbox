@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue";
 import Icon from "@/components/Icon.vue";
-import { api, errText } from "@/core/api";
+import { copyWithToast } from "@/core/actions";
 import { toast } from "@/core/toast";
 import { formatTime } from "@/core/utils";
 import { evaluateExpression, formatNumber } from "./eval";
@@ -138,29 +138,18 @@ async function commit() {
     return;
   }
   const result = formatNumber(c.value);
-  try {
-    await api.copyText(result);
-  } catch (e) {
-    toast(errText(e), "error");
-    return;
-  }
+  if (!(await copyWithToast(result, `结果 ${result} 已复制`))) return;
   const e = expr.value.trim();
   history.value = [
     { expr: e, result, ts: Date.now() },
     ...history.value.filter((h) => h.expr !== e),
   ].slice(0, MAX_HISTORY);
   saveHistory();
-  toast(`结果 ${result} 已复制`, "success");
 }
 
-async function copyResult() {
+function copyResult() {
   if (!resultText.value) return;
-  try {
-    await api.copyText(resultText.value);
-    toast("结果已复制", "success");
-  } catch (e) {
-    toast(errText(e), "error");
-  }
+  void copyWithToast(resultText.value, "结果已复制");
 }
 
 function useHistory(h: HistoryItem) {

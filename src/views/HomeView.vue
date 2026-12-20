@@ -4,14 +4,15 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import Icon from "@/components/Icon.vue";
 import type { IconName } from "@/components/icons";
+import { copyWithToast } from "@/core/actions";
 import { api, errText } from "@/core/api";
 import { toast } from "@/core/toast";
 import type { ClipItem, Note, PluginId } from "@/core/types";
-import { debounce, formatTime, hotkeyKeys, oneLine } from "@/core/utils";
-import type { PluginMeta } from "@/plugins/registry";
+import { debounce, formatDateTime, formatTime, hotkeyKeys, oneLine } from "@/core/utils";
+import { pluginStat, type PluginStats, type RegisteredPlugin } from "@/plugins/registry";
 import { tryCalc } from "@/plugins/calculator/eval";
 
-defineProps<{ plugins: PluginMeta[] }>();
+defineProps<{ plugins: RegisteredPlugin[] }>();
 
 const emit = defineEmits<{
   (e: "open", payload: { id: PluginId; query?: string; noteId?: string }): void;
@@ -36,6 +37,11 @@ const selected = ref(0);
 const clipResults = ref<ClipItem[]>([]);
 const notesAll = ref<Note[]>([]);
 const counts = reactive({ clip: 0, notes: 0, history: 0 });
+const stats = computed<PluginStats>(() => ({
+  clipboardCount: counts.clip,
+  notesCount: counts.notes,
+  translateCount: counts.history,
+}));
 const hotkeyBadges = ref<string[]>(["双击", "Ctrl"]);
 
 const trimmed = computed(() => query.value.trim());
@@ -51,10 +57,9 @@ const calcText = computed<string | null>(() => {
 const unixText = computed<string | null>(() => {
   const q = trimmed.value;
   if (!/^\d{10}$/.test(q) && !/^\d{13}$/.test(q)) return null;
-  const d = new Date(q.length === 10 ? Number(q) * 1000 : Number(q));
-  if (Number.isNaN(d.getTime())) return null;
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  const ms = q.length === 10 ? Number(q) * 1000 : Number(q);
+  if (Number.isNaN(new Date(ms).getTime())) return null;
+  return formatDateTime(ms);
 });
 
 const noteResults = computed<Note[]>(() => {
@@ -79,14 +84,7 @@ const rows = computed<Row[]>(() => {
       title: `= ${val}`,
       sub: `计算「${oneLine(q, 34)}」 · Enter 复制结果`,
       tag: "计算",
-      run: async () => {
-        try {
-          await api.copyText(val);
-          toast(`已复制结果 ${val}`, "success");
-        } catch (e) {
-          toast(errText(e), "error");
-        }
-      },
+      run: () => void copyWithToast(val, `已复制结果 ${val}`),
     });
   }
   const unix = unixText.value;
@@ -99,14 +97,7 @@ const rows = computed<Row[]>(() => {
       title: `时间戳 → ${formatted}`,
       sub: `Unix ${q} · Enter 复制转换后的本地时间`,
       tag: "时间戳",
-      run: async () => {
-        try {
-          await api.copyText(formatted);
-          toast("时间已复制", "success");
-        } catch (e) {
-          toast(errText(e), "error");
-        }
-      },
+      run: () => void copyWithToast(formatted, "时间已复制"),
     });
   }
   list.push(
@@ -219,31 +210,6 @@ function onSearchKeydown(e: KeyboardEvent) {
   }
 }
 
-function statText(id: PluginId): string {
-  switch (id) {
-    case "clipboard":
-      return `${counts.clip} 条记录`;
-    case "notes":
-      return `${counts.notes} 篇笔记`;
-    case "translator":
-      return `${counts.history} 条记录`;
-    case "calculator":
-      return "支持函数与百分号";
-    case "screenshot":
-      return "区域 · 整屏 · 延时";
-    case "timestamp":
-      return "秒 / 毫秒双向换算";
-    case "codec":
-      return "UTF-8 安全 · 本地处理";
-    case "json":
-      return "错误行列定位";
-    case "password":
-      return "crypto 随机 · 强度评估";
-    default:
-      return "";
-  }
-}
-
 async function refreshStats() {
   try {
     const [clips, notes, history, activeHotkey] = await Promise.all([
@@ -349,7 +315,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="pc-tag">{{ p.tagline }}</div>
             <div class="pc-desc">{{ p.description }}</div>
-            <div class="pc-stat">{{ statText(p.id) }}</div>
+            <div class="pc-stat">{{ pluginStat(p, stats) }}</div>
           </button>
         </div>
         <div v-else class="home-empty">

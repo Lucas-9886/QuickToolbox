@@ -1,117 +1,102 @@
-# 开发新工具：插件接入指南
+# Adding a New Tool (Plugin Development Guide)
 
-> QuickToolbox 的定位是 **「一个轻量主框架 + 一组可插拔工具」**。  
-> 新工具不需要改主框架结构：在插件注册表登记一个 `PluginMeta`、写一个 Vue 视图，就可以自动获得首页卡片、左侧栏入口、插件市场爱心开关、插件统计、统一主题与全局搜索挂载能力。需要本地后端时，再按约定加 Rust 命令即可。
+> QuickToolbox is **a lightweight host framework + a set of pluggable tools**.
+> A new tool does not touch the shell: create one Vue view and register it in the plugin registry. The home cards, sidebar entry, plugin market toggle, live stats, theme, and dynamic view host are all derived from that single registry entry.
 >
-> 本文既写给人类开发者，也写给 AI 编码助手。把第 6 节的提示词直接粘贴给 AI，就能让它在本项目里完成一个新工具。
+> This guide is written for both human developers and AI coding agents. The prompt in section 6 can be pasted directly into an AI coding assistant to add a tool to this repository.
 
 ---
 
-## 1. 插件由什么组成
+## 1. What a plugin consists of
 
 ```
-新工具「xxx」
-├─ src/plugins/xxx/XxxView.vue       必须：工具的全部界面与交互（纯前端工具零 Rust 即可跑）
-├─ src/plugins/registry.ts           必须：在 PLUGINS 里登记元数据
-├─ src/core/types.ts                 必须：PluginId 联合类型加入 "xxx"
-├─ src/components/icons.ts           必须：在 IconName / ICON_PATHS 增加图标
-├─ src/App.vue                       必须：import 视图 + 一个 v-else-if 分支
-├─ src/views/HomeView.vue            必须：statText 增加一句统计文案（可选：首页搜索直达）
-└─ 可选后端
-   ├─ src-tauri/src/xxx.rs           Rust 命令模块（仅当需要文件/系统/网络/原生能力）
-   ├─ src-tauri/src/lib.rs           mod xxx; + generate_handler![xxx::...]
-   ├─ src-tauri/src/store.rs         Data / Settings 增加持久化字段（#[serde(default)]）
-   └─ src/core/api.ts                所有前端命令调用的唯一封装
+New tool "uuid"
+├─ src/plugins/uuid/UuidView.vue      REQUIRED — UI and behavior (a pure frontend tool needs 0 lines of Rust)
+├─ src/plugins/registry.ts            REQUIRED — import the view + add one entry to PLUGINS
+└─ src/components/icons.ts            OPTIONAL — only if you need a new icon (or reuse an existing IconName)
 ```
 
-主框架如何工作：
+That's it for a pure frontend tool. There is **no need to edit** `App.vue`, `types.ts`, `HomeView.vue`, or `MarketView.vue`:
 
-| 模块 | 作用 |
+| What | How it is wired automatically |
 | --- | --- |
-| `src/plugins/registry.ts` | **唯一插件清单**。`PLUGINS: PluginMeta[]` 记录 `id / name / tagline / description / icon / accent / group`；`group: "core" \| "tool"` 决定插件市场分组 |
-| `src/App.vue` | 读取 `settings.favoritePlugins` 过滤 `PLUGINS` 生成侧栏；按 `active` 渲染对应视图；`isPluginId` 自动以 `PLUGINS` 为准 |
-| `src/views/HomeView.vue` | 首页卡片、统一搜索（匹配剪贴板 / 备忘录、算式、时间戳、翻译、新建备忘录）与每插件统计徽标 `statText()` |
-| `src/views/MarketView.vue` | 读取 `PLUGINS` 渲染插件市场；点爱心修改 `settings.favoritePlugins` 并立刻刷新首页与侧栏 |
-| `src/core/api.ts` | 前端调用 Rust 的唯一入口，所有命令都在这里声明参数/返回类型 |
-| `src-tauri/src/store.rs` | 本地 `data.json`（原子写）与设置模型；新增字段必须带默认值以兼容旧数据 |
+| `ToolPluginId` union | Derived from `PLUGINS[number]["id"]` (`src/plugins/registry.ts`) |
+| Dynamic view rendering | `App.vue` renders `<component :is="activePlugin.view">` from the registry entry |
+| Home card + sidebar entry | Both iterate `PLUGINS` filtered by `settings.favoritePlugins` |
+| Plugin market | Groups `PLUGINS` by `group` (`GROUP_ORDER` / `GROUP_META`) and toggles favorites with the heart button |
+| Home card stat badge | Optional `stat` field on the registry entry: a fixed string or `(stats) => string` |
+| Icons / theme | `Icon` component + Aurora Glass design tokens |
 
-> 说明：当前的「插件市场」是 **本地内置插件市场**（编译进主程序、不联网、零加载开销），爱心开关即启用 / 停用主菜单显示。它不是在线应用商店；本项目的设计取舍是「离线、轻量、可靠」。
+Optional backend files (only when the tool needs native/system/network capability):
+
+```
+├─ src-tauri/src/xxx.rs               Rust command module
+├─ src-tauri/src/lib.rs               mod xxx; + generate_handler![xxx::...]
+├─ src-tauri/src/store.rs             persisted fields (add #[serde(default)] for backwards compatibility)
+└─ src/core/api.ts                    typed wrapper for every invoke call (the only frontend→Rust entry point)
+```
+
+Host modules at a glance:
+
+| Module | Responsibility |
+| --- | --- |
+| `src/plugins/registry.ts` | **The single plugin manifest.** `PluginMeta` fields: `id / name / tagline / description / icon / accent / group / view / stat?`. Also exports derived `ToolPluginId`, `RegisteredPlugin`, `GROUP_ORDER`, `GROUP_META`, `DEFAULT_FAVORITES`, `pluginStat()`. |
+| `src/App.vue` | Shell: sidebar, plugin market button, title bar, global hotkey navigation, settings modal, dynamic plugin host, toast. |
+| `src/views/HomeView.vue` | Unified search (clipboard / notes, live calculator, timestamp preview, translate, new note) + plugin cards. |
+| `src/views/MarketView.vue` | Local plugin catalog; the heart button persists `settings.favoritePlugins` and refreshes the shell immediately. |
+| `src/core/actions.ts` | Shared interaction helpers such as `copyWithToast(text, message)` (consistent copy + toast + error handling). |
+| `src/core/utils.ts` | Pure helpers: `formatDateTime`, `formatUtcDateTime`, `weekdayName`, `toLocalInputValue`, `formatTime`, `debounce`, `oneLine`, hotkey formatting, etc. |
+| `src/core/api.ts` | The only typed Tauri `invoke` gateway. Components never call `invoke` directly. |
+| `src/styles/global.css` | Entry that imports `base.css → theme-aurora.css → screenshot.css → clipboard-viewer.css` in cascade order. Shared tokens and utility classes live in `base.css` / `theme-aurora.css`. |
+| `src-tauri/src/store.rs` | Local `data.json` (atomic writes) + settings/data models. New fields must have defaults. |
+
+> Note: the built-in "Plugin Market" is a **local built-in catalog** (bundled into the app, offline, zero load overhead). The heart button controls whether a tool appears in the main menu. It is not an online third-party store; see `docs/ROADMAP.md` for the long-term dynamic plugin idea.
 
 ---
 
-## 2. 三种插件形态
+## 2. Three kinds of plugins
 
-| 形态 | 参考实现 | 需要的文件 | 典型场景 |
+| Kind | Reference implementations | Files needed | Typical use cases |
 | --- | --- | --- | --- |
-| A. 纯前端离线小工具 | `timestamp` / `codec` / `json` / `password` / `calculator` | 上图「必须」部分；**0 行 Rust** | 文本转换、计算、格式化、生成器、离线查看器 |
-| B. 带本地后端的工具 | `notes` / `translate` | 上图全部 + `xxx.rs` + `api.ts` + `lib.rs` 命令注册 | 需要读写本地文件/系统能力/网络请求/大量原生处理 |
-| C. 系统级插件 | `screenshot`（覆盖层/热键/托盘）、`clipboard`（置顶窗） | B + `capabilities/default.json` 权限 + 窗口/热键/托盘扩展 | 全局热键、沉浸式覆盖层、桌面悬浮窗 |
+| A. Pure frontend offline tool | `timestamp`, `codec`, `json`, `password`, `calculator` | `XxxView.vue` + one registry entry (+ optional icon) | Text transforms, calculators, formatters, generators, offline viewers |
+| B. Tool with local backend | `notes`, `translator` | Kind A + `xxx.rs` + `core/api.ts` + command registration in `lib.rs` | Local files, system APIs, network requests, heavier native logic |
+| C. System-level plugin | `screenshot` (overlay / hotkey / tray), `clipboard` (pinned desktop windows) | Kind B + `capabilities/default.json` permissions + window/hotkey/tray hooks | Global hotkeys, immersive overlays, floating desktop windows |
 
-**选型建议**：能纯前端解决的不要写 Rust；必须联网的功能要显式提示用户，保持「本地优先、数据不出本机」的产品原则。
+**Rule of thumb:** if it can be done in the frontend, keep it there. Network features must be explicit and must respect the local-first, no-telemetry principle.
 
 ---
 
-## 3. 手把手：接入一个纯前端小工具（约 5 分钟）
+## 3. Walkthrough: add a pure frontend tool (about 5 minutes)
 
-以新增「UUID 生成器」为例（id 为 `uuid`）：
+Example: add a **UUID generator** with id `uuid`.
 
-### 3.1 在 `src/core/types.ts` 登记 id
+### 3.1 Create `src/plugins/uuid/UuidView.vue`
 
-```ts
-export type PluginId =
-  | "home"
-  | "market"
-  // ...已有插件
-  | "uuid";
-```
+Use `src/plugins/codec/CodecView.vue` or `src/plugins/timestamp/TimestampView.vue` as a style template. Conventions:
 
-`ToolPluginId = Exclude<PluginId, "home" | "market">`，自动包含新 id。
-
-### 3.2 在 `src/components/icons.ts` 加图标
-
-```ts
-// 1) IconName 联合类型加入 "uuid"
-// 2) ICON_PATHS 加入 24×24 线性图标路径（stroke 风格，currentColor）
-uuid: '<rect x="4" y="5" width="16" height="14" rx="2.2"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/>',
-```
-
-### 3.3 写视图 `src/plugins/uuid/UuidView.vue`
-
-可以直接复制 `src/plugins/codec/CodecView.vue` 或 `src/plugins/timestamp/TimestampView.vue` 作为模板：
-
-- 根节点：`<div class="view tool-view uuid-view">`（`global.css` 已提供 `.view` 滚动区、`.tool-view` 内边距、`.tool-bar`、`.tabs/.tab`、`.btn-primary`、`.btn-ghost` 等公共样式）；
-- 复制文本统一走 `api.copyText(text)`（同时会同步系统剪贴板），配 `toast("已复制", "success")`；
-- 出错用 `toast(errText(e), "error")`，不要 `alert`；
-- 图标用 `<Icon name="uuid" :size="18" />`；
-- 不要写死颜色字体，沿用 `global.css` 的设计令牌（Aurora Glass 极光玻璃风格）；
-- 交互尽量键盘可用（Enter 生成 / 复制，Esc 返回由主框架处理）。
+- Root element: `<div class="view tool-view uuid-view">` (`tool-view`, `tool-bar`, `tabs/.tab`, `btn-primary`, `btn-ghost` are provided by the shared stylesheet).
+- Copy text via `copyWithToast(text, "已复制")` from `@/core/actions` (it calls `api.copyText` and handles errors/toast consistently).
+- Errors shown with inline text or `toast(errText(e), "error")` — never `alert`.
+- Icons via `<Icon name="uuid" :size="14" />`.
+- Reuse design tokens from `base.css` (`--panel`, `--border`, `--text`, `--radius`, `--font`, `--accent`, …) instead of hard-coded colors; put component-private CSS in `<style scoped>`.
+- Keep it keyboard-usable (Tab focus, Enter triggers the primary action).
 
 ```vue
 <script setup lang="ts">
 import { ref } from "vue";
 import Icon from "@/components/Icon.vue";
-import { api, errText } from "@/core/api";
-import { toast } from "@/core/toast";
+import { copyWithToast } from "@/core/actions";
 
 const count = ref(1);
 const result = ref("");
 
 function generate() {
   const n = Math.min(20, Math.max(1, Math.round(Number(count.value) || 1)));
-  result.value = Array.from(
-    { length: n },
-    () => crypto.randomUUID(),
-  ).join("\n");
+  result.value = Array.from({ length: n }, () => crypto.randomUUID()).join("\n");
 }
 
 async function copy() {
-  if (!result.value) return;
-  try {
-    await api.copyText(result.value);
-    toast("结果已复制", "success");
-  } catch (e) {
-    toast(errText(e), "error");
-  }
+  if (result.value) await copyWithToast(result.value, "结果已复制");
 }
 </script>
 
@@ -119,7 +104,8 @@ async function copy() {
   <div class="view tool-view uuid-view">
     <div class="tool-bar">
       <div class="tabs"><button class="tab active">UUID v4</button></div>
-      <div style="flex: 1"></div>
+      <div class="spacer" />
+      <input v-model.number="count" class="tool-input uuid-count" type="number" min="1" max="20" />
       <button class="btn-primary sm" @click="generate"><Icon name="uuid" :size="14" /> 生成</button>
       <button class="btn-ghost sm" :disabled="!result" @click="copy"><Icon name="copy" :size="14" /> 复制</button>
     </div>
@@ -130,6 +116,7 @@ async function copy() {
 </template>
 
 <style scoped>
+.uuid-count { width: 64px; }
 .uuid-panel {
   margin-top: 14px;
   padding: 16px 18px;
@@ -149,11 +136,25 @@ async function copy() {
 </style>
 ```
 
-> 样式类若公共样式不够，在组件底部加 `<style scoped>`，不要改坏 `global.css` 中现有插件的规则。
+> `spacer`, `tool-input`, `tool-bar`, `tabs`, `tab`, `btn-primary`, `btn-ghost` all exist in the shared global styles. If you need something else, keep it in `<style scoped>` rather than editing existing plugin selectors.
 
-### 3.4 在 `src/plugins/registry.ts` 登记
+### 3.2 Add an icon (only if you need a new one)
+
+In `src/components/icons.ts` add `"uuid"` to the `IconName` union and a 24×24 stroke path to `ICON_PATHS`:
 
 ```ts
+uuid: '<rect x="4" y="5" width="16" height="14" rx="2.2"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/>',
+```
+
+You can also reuse an existing icon (e.g. `code`, `key`, `sparkles`) and skip this file.
+
+### 3.3 Register the plugin in `src/plugins/registry.ts`
+
+```ts
+// top of file
+import UuidView from "@/plugins/uuid/UuidView.vue";
+
+// inside PLUGINS array
 {
   id: "uuid",
   name: "UUID",
@@ -161,36 +162,21 @@ async function copy() {
   description: "基于 Web Crypto 生成标准 UUID v4，支持批量生成与一键复制，完全离线。",
   icon: "uuid",
   accent: "#60a5fa",
-  group: "tool",
+  group: "tool",           // "core" (default in main menu) or "tool" (offline utilities)
+  view: UuidView,
+  stat: "Web Crypto · offline",  // optional: fixed string or (stats) => string
 },
 ```
 
-如果希望它默认进入主菜单，把 id 加入 `DEFAULT_FAVORITES`，并同步 `src-tauri/src/store.rs` 的 `default_favorite_plugins()`（两处保持一致）。
+`ToolPluginId` now automatically includes `"uuid"`. The home card, sidebar, plugin market card, dynamic route, and modeless open flow are all wired automatically.
 
-### 3.5 在 `src/App.vue` 挂载
+If the tool should be in the default main menu, also add its id to `DEFAULT_FAVORITES` here and keep `src-tauri/src/store.rs::default_favorite_plugins()` in sync.
 
-```ts
-import UuidView from "@/plugins/uuid/UuidView.vue";
-```
+### 3.4 Optional: expose it in the unified home search
 
-```vue
-<UuidView v-else-if="active === 'uuid'" />
-```
+Only needed if typing a query on the home page should offer a direct action. Add a row in the `rows` computed property of `src/views/HomeView.vue` (see the calculator and timestamp actions) and emit `open` / a custom event.
 
-`isPluginId`、侧栏 `visiblePlugins`、插件市场卡片都会自动识别新插件，无需改动。
-
-### 3.6 在 `src/views/HomeView.vue` 增加统计文案
-
-在 `statText(id)` 的 `switch` 增加：
-
-```ts
-case "uuid":
-  return "Web Crypto 随机 · 离线";
-```
-
-如果希望首页统一搜索框输入关键词时直达该工具，在 `HomeView.vue` 的 `rows` 计算属性里追加动作行（参考计算器与时间戳）。
-
-### 3.7 检查
+### 3.5 Verify
 
 ```powershell
 npm run typecheck
@@ -198,20 +184,17 @@ npm run typecheck
 npm run tauri:dev
 ```
 
-启动后在「插件市场」点亮新工具爱心，首页卡片与左侧栏会立刻出现；手动点一遍核心交互，再提交 PR。
+Open the Plugin Market, click the heart on the new tool, and confirm the home card + sidebar entry appear. Run through the core flow with keyboard only before submitting a PR.
 
 ---
 
-## 4. 接入本地后端（Rust 命令）
+## 4. Tools with a local Rust backend
 
-当工具需要访问文件系统、系统 API、网络或原生能力时：
+When a tool needs filesystem access, system APIs, network calls, or native processing:
 
-1. **新建模块** `src-tauri/src/xxx.rs`：
+1. **Create a module** `src-tauri/src/xxx.rs`:
 
    ```rust
-   use tauri::State;
-   use crate::AppState;
-
    #[tauri::command]
    pub fn uuid_generate(count: usize) -> Result<Vec<String>, String> {
        let n = count.clamp(1, 20);
@@ -219,109 +202,110 @@ npm run tauri:dev
    }
    ```
 
-   访问共享数据用 `state: State<'_, AppState>`，持久化走 `state.store.lock().unwrap()`（先读后改，及时 `store.save()?`）；命令名、参数名遵循 snake_case，前端参数用 camelCase 映射。
+   - Shared state is accessed through `state: State<'_, AppState>`; persisted data goes through `state.store.lock().unwrap()` and `store.save()?`.
+   - Command/argument names are `snake_case` in Rust and `camelCase` on the frontend (Tauri handles the mapping; see existing commands in `src/core/api.ts`).
 
-2. **注册模块与命令** `src-tauri/src/lib.rs`：
+2. **Register the module and commands** in `src-tauri/src/lib.rs`:
 
    ```rust
    pub mod xxx;
    // ...
    .invoke_handler(tauri::generate_handler![
-       // ...已有命令
+       // ...existing commands
        xxx::uuid_generate,
    ])
    ```
 
-3. **前端类型与调用封装**：`src/core/types.ts` 加类型，`src/core/api.ts` 加一行：
+3. **Expose a typed wrapper** in `src/core/api.ts` (add types to `src/core/types.ts` if needed):
 
    ```ts
    uuidGenerate: (count: number) => call<string[]>("uuid_generate", { count }),
    ```
 
-4. **持久化**（如需保存用户数据）：在 `store.rs` 的 `Data` 或 `Settings` 中加字段并实现 `Default` / `#[serde(default)]`，旧 `data.json` 自动兼容；纯函数逻辑在模块底部写 `#[cfg(test)]` 单元测试。
+4. **Persist data** (if needed): add a field to `DataFile` / `Settings` in `store.rs` with `#[serde(default)]` and a default value so existing `data.json` files still load. Pure logic should have `#[cfg(test)]` unit tests at the bottom of the module.
 
-5. **权限**：如前端需要新的 Tauri 窗口/插件能力，在 `src-tauri/capabilities/default.json` 按最小权限原则增加，例如 `core:window:allow-start-resize-dragging`。
+5. **Permissions**: add minimal permissions to `src-tauri/capabilities/default.json` only if the frontend needs new Tauri capabilities (e.g. `core:window:allow-start-resize-dragging`).
 
-6. **托盘入口（可选）**：在 `lib.rs::build_tray` 增加菜单项并调用 `navigate(app, "xxx")`；如果希望出现在主面板的 `navigate` 事件里，`isPluginId` 会自动放行 `PLUGINS` 中的 id。
-
----
-
-## 5. 新插件验收清单
-
-- [ ] `npm run typecheck` 0 错误；`.\scripts\check.ps1` 全部通过（前端构建 + Rust 测试）
-- [ ] 插件市场出现卡片，点亮 / 取消爱心后首页与左侧栏即时同步；「恢复默认」不受影响（除非有意更新默认收藏）
-- [ ] 首页卡片文案、主题色、图标、统计徽标正常，5 个以上收藏时布局不溢出
-- [ ] 键盘可用：`Tab` 可聚焦全部控件，`Enter` 主要动作可用；无鼠标也能完成核心流程
-- [ ] 空白输入、超长输入、错误输入都有可读提示（toast / 内联错误），不崩溃、不卡死
-- [ ] 深色玻璃皮肤统一：使用设计令牌与 `global.css` 公共类，无突兀白底/默认蓝链接
-- [ ] 纯本地：不引入遥测；需要联网的请求在 UI 中有说明，失败给出可读错误与降级
-- [ ] 不新增第三方依赖 / 不引入外部字体与图片；确需新增依赖需在 PR 描述说明理由与体积影响
-- [ ] 更新 `docs/ROADMAP.md` / `CHANGELOG.md`；若改动了架构，同步 `docs/ARCHITECTURE.md`
+6. **Tray entry (optional)**: add a menu item in `lib.rs::build_tray` and call `navigate(app, "xxx")`. The frontend `navigate` listener automatically accepts ids present in `PLUGINS`.
 
 ---
 
-## 6. 交给 AI：直接可用的提示词
+## 5. Review checklist for a new plugin
 
-> 用法：把仓库克隆到本地（或用你的 AI 编程工具打开仓库目录），复制下面整段，改掉「工具需求」部分即可。  
-> 推荐 AI 工具：Claude Code、Codex CLI、Cursor、GitHub Copilot、Cline、豆包 / Trae 等能读写本地仓库并运行终端的 Agent。
+- [ ] `npm run typecheck` produces 0 errors; `.\scripts\check.ps1` passes (frontend build + Rust tests)
+- [ ] Plugin market shows the card; toggling the heart updates the home cards and sidebar immediately; "Reset default" is unaffected (unless you intentionally changed defaults)
+- [ ] Home card copy, accent color, icon and stat badge look right; layout does not overflow with 5+ favorites
+- [ ] Keyboard accessible: every control is reachable by Tab and the main action works with Enter
+- [ ] Empty, very long, and invalid inputs produce readable inline/toast errors without crashing or freezing
+- [ ] Visual style matches Aurora Glass through design tokens / shared classes; no stray white cards or default blue links
+- [ ] Local-first: no telemetry; any network request is explained in the UI and has readable error/fallback states
+- [ ] No unnecessary dependencies, external fonts, CDN scripts or remote images
+- [ ] Update `docs/ROADMAP.md` / `CHANGELOG.md` if user-visible; update `docs/ARCHITECTURE.md` for architectural changes
+
+---
+
+## 6. Copy-paste AI prompt
+
+Use any AI coding agent that can read/write the repository and run a terminal (Claude Code, Codex CLI, Cursor, GitHub Copilot, Cline, Trae, etc.).
 
 ```text
-你在 QuickToolbox 仓库中工作。这是一个 Tauri 2（Rust）+ Vue 3 + TypeScript + Vite 的
-「本地优先桌面效率工具箱」框架：主框架负责侧栏 / 首页 / 插件市场 / 设置 / 托盘 /
-低内存 / 全局呼出，插件位于 src/plugins/<id>/，在 src/plugins/registry.ts 登记。
+You are working in the QuickToolbox repository: a local-first desktop toolbox framework built with
+Tauri 2 (Rust) + Vue 3 + TypeScript + Vite. The shell owns sidebar/home/plugin market/settings/
+tray/global hotkey/low-memory behavior. Tools are plugins in src/plugins/<id>/ and are registered
+in src/plugins/registry.ts with a `view` component; the shell renders them dynamically.
 
-[任务]
-新增一个插件「<工具名称>」（id: <kebab-case-id>），加入「离线小工具」分组。
+[Task]
+Add a new plugin "<Tool Name>" (id: <kebab-case-id>) to the "tool" (offline utilities) group.
 
-[功能需求]
-- <用 1~5 条写清输入、输出、核心交互、边界情况>
-- <是否需要本地持久化？是否需要访问文件/系统/网络？>
+[Requirements]
+- <1–5 bullets: input, output, core interactions, edge cases>
+- <Does it need local persistence, filesystem, system APIs, or network? >
 
-[先读这些文件，理解约定]
-- docs/ADD_PLUGIN.md
-- docs/ARCHITECTURE.md
-- src/plugins/registry.ts、src/core/types.ts、src/components/icons.ts、src/core/api.ts
-- src/App.vue、src/views/HomeView.vue、src/views/MarketView.vue
-- 参考实现：src/plugins/codec/CodecView.vue（纯前端小工具）或 src/plugins/timestamp/TimestampView.vue
+[Read these first]
+- docs/ADD_PLUGIN.md and docs/ARCHITECTURE.md
+- src/plugins/registry.ts, src/App.vue, src/core/actions.ts, src/core/utils.ts, src/core/api.ts
+- src/plugins/codec/CodecView.vue (pure frontend reference)
 
-[硬性约束]
-1. 按 docs/ADD_PLUGIN.md 的清单完成接入：types.ts 的 PluginId、icons.ts 的图标、
-   registry.ts 的 PluginMeta、App.vue 的视图挂载、HomeView.vue 的 statText（以及可选的首页搜索直达）。
-2. 纯前端能完成就不要写 Rust；需要后端时按第 4 节新增 xxx.rs、注册到 generate_handler!，
-   并在 src/core/api.ts 做类型化封装；持久化字段必须兼容旧 data.json。
-3. 数据本地优先：不添加遥测、不上传用户输入、不引入外部 CDN/字体/图片；
-   非必要不新增 npm / cargo 依赖。
-4. 视觉沿用 Aurora Glass 极光玻璃皮肤：使用 global.css 的设计令牌和公共类
-   （.view.tool-view、.tool-bar、.tabs/.tab、.btn-primary、.btn-ghost 等，设计令牌见 :root），
-   组件私有样式放 <style scoped>，不要修改现有插件的样式与行为。
-5. 键盘可操作：Tab 可聚焦，Enter 触发主要动作，空输入/错误输入有清楚的提示（toast 或内联）。
-6. TypeScript strict 全量通过；Rust 纯逻辑补单元测试（如有）。
-7. 不要修改与本次任务无关的文件；不要改动现有 9 个插件的行为。
+[Constraints]
+1. Add `src/plugins/<id>/<Name>View.vue` and register it in src/plugins/registry.ts (with `view`,
+   optional `stat`). Do not modify App.vue / HomeView.vue / MarketView.vue / types.ts for routing
+   or stats unless absolutely required. Reuse an existing icon from src/components/icons.ts, or add
+   one new icon there if needed.
+2. Keep pure frontend logic in the Vue view (0 lines of Rust). If a backend is required, add
+   src-tauri/src/<id>.rs, register commands in lib.rs::generate_handler!, wrap them in
+   src/core/api.ts, and add #[serde(default)] persisted fields with tests.
+3. Local-first: no telemetry, no uploading user input, no external CDN/fonts/images; avoid new
+   dependencies unless clearly justified.
+4. Match Aurora Glass: use shared classes (.view.tool-view, .tool-bar, .tabs/.tab, .btn-primary,
+   .btn-ghost, .tool-input, .tool-pane …) and design tokens; component styles go in <style scoped>.
+   Reuse copyWithToast / core/utils helpers instead of duplicating try/catch or formatting code.
+5. Keyboard accessible; empty/invalid inputs show clear inline or toast errors.
+6. Do not touch unrelated files or change existing plugin behavior.
 
-[验收]
-依次运行并确保通过：
+[Verification]
+Run and make sure these pass:
 - npm run typecheck
 - .\scripts\check.ps1
-（macOS/Linux 无 PowerShell 时：npm run typecheck && npm run build，并在 src-tauri 运行 cargo test --lib）
-最后输出：改动文件列表、插件功能说明、手测步骤、你未能验证的遗留风险。
+(On non-Windows without PowerShell: npm run typecheck && npm run build, then cargo test --lib in src-tauri)
+Finish with: changed files, behavior summary, manual test steps, and any unverified risks.
 ```
 
-### 示例需求（可直接替换 [功能需求]）
+### Example requirement snippets
 
-- **正则测试器**：输入正则与测试文本，实时高亮全部匹配与分组，支持 flags（g i m s u）、替换预览、复制匹配结果，全部离线。
-- **颜色工具**：HEX / RGB / HSL 互转与取色预览，生成明暗色阶，一键复制 CSS 变量，纯前端。
-- **文件哈希**：选择一个本地文件，调用 Rust 计算 SHA-256 / MD5 并显示大小与耗时，不读取文件内容到前端、不联网。
-- **番茄钟**：25 分钟专注 / 5 分钟休息倒计时，自定义时长与提示音，本地保存设置；需要时在设置里观察是否可复用系统托盘。
-- **Markdown 预览**：输入 Markdown，右侧实时渲染与目录，支持导出 HTML 与复制富文本，纯前端、无外部依赖。
+- **Regex tester**: input a regex and sample text, highlight matches and capture groups in real time, support flags (g i m s u), replacement preview, copy matches; fully offline.
+- **Color toolkit**: HEX / RGB / HSL conversion with swatch preview, generated tint/shade scale, copy CSS variables; pure frontend.
+- **File hashes**: pick a local file, compute SHA-256 / MD5 in Rust with size and duration, never send content anywhere.
+- **Markdown preview**: edit Markdown on the left, live-rendered preview with TOC on the right, export HTML / copy rich text; pure frontend, no external dependencies.
+- **Pomodoro**: 25-minute focus / 5-minute break timer with custom durations and local persistence.
 
 ---
 
-## 7. 后续：真正的动态插件市场？
+## 7. Long-term: a dynamic third-party plugin market?
 
-当前选择静态注册是为了「单安装包几 MB、离线秒开、数据模型稳定」。如果要演进为可在线分发的第三方插件生态，可在 `src/plugins/registry.ts` 之上抽象 `PluginManifest` 与动态加载层：
+The current static registry is a deliberate trade-off: one tiny installer, offline startup, stable data model. To evolve into an online plugin ecosystem later, a `PluginManifest` + dynamic loader can be layered on top of `registry.ts`:
 
-- 保留 `PluginMeta` 作为内置与外部插件共用的清单结构；
-- 主框架从「静态 `v-else-if` 路由」改为「动态 import 组件 + manifest 校验」；
-- 外部插件放进独立数据目录，加载前做权限声明与沙箱审查。
+- keep `PluginMeta` as the common manifest shape for built-in and external plugins;
+- replace the static `view` field with a validated dynamic import + manifest schema;
+- store external plugins in their own data directory with explicit permission declarations.
 
-这属于 `docs/ROADMAP.md` 中 v0.6.0 之后的长期方向；在此之前，欢迎直接通过 PR 把新工具合入内置插件。
+That is tracked in `docs/ROADMAP.md` after v0.6.0. Until then, the fastest way to add a tool is to follow this guide and submit a PR—or ask your AI coding agent to do it for you.

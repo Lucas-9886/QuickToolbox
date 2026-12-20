@@ -7,8 +7,8 @@ import type { Settings, ToolPluginId } from "@/core/types";
 import {
   DEFAULT_FAVORITES,
   GROUP_META,
+  GROUP_ORDER,
   PLUGINS,
-  type PluginGroup,
   type PluginMeta,
 } from "@/plugins/registry";
 
@@ -20,9 +20,13 @@ const emit = defineEmits<{
 
 const settings = ref<Settings | null>(null);
 const savingId = ref<string | null>(null);
-const groups: PluginGroup[] = ["core", "tool"];
-
-const groupPlugins = (g: PluginGroup) => PLUGINS.filter((p) => p.group === g);
+const groupedPlugins = computed(() =>
+  GROUP_ORDER.map((group) => ({
+    group,
+    meta: GROUP_META[group],
+    plugins: PLUGINS.filter((p) => p.group === group),
+  })),
+);
 const isFav = (id: string) => props.favorites.includes(id);
 const enabledCount = computed(() => PLUGINS.filter((p) => props.favorites.includes(p.id)).length);
 
@@ -108,18 +112,18 @@ async function resetDefault() {
     </div>
 
     <div class="market-scroll">
-      <section v-for="g in groups" :key="g" class="market-group">
+      <section v-for="g in groupedPlugins" :key="g.group" class="market-group">
         <div class="market-group-head">
-          <span class="market-group-title">{{ GROUP_META[g].title }}</span>
+          <span class="market-group-title">{{ g.meta.title }}</span>
           <span class="market-group-count">
-            {{ groupPlugins(g).filter((p) => isFav(p.id)).length }}/{{ groupPlugins(g).length }}
+            {{ g.plugins.filter((p) => isFav(p.id)).length }}/{{ g.plugins.length }}
           </span>
-          <span class="market-group-desc">{{ GROUP_META[g].desc }}</span>
+          <span class="market-group-desc">{{ g.meta.desc }}</span>
           <span class="market-group-line" aria-hidden="true" />
         </div>
         <div class="market-grid">
           <div
-            v-for="p in groupPlugins(g)"
+            v-for="p in g.plugins"
             :key="p.id"
             class="market-card"
             :class="{ on: isFav(p.id) }"

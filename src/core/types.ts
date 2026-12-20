@@ -1,20 +1,10 @@
 // 与 Rust 端 `#[serde(rename_all = "camelCase")]` 结构一一对应的类型定义
+import type { ToolPluginId } from "@/plugins/registry";
 
-export type PluginId =
-  | "home"
-  | "market"
-  | "clipboard"
-  | "notes"
-  | "translator"
-  | "screenshot"
-  | "calculator"
-  | "timestamp"
-  | "codec"
-  | "json"
-  | "password";
+export type { ToolPluginId };
 
-/** 可收藏到主菜单的插件 id（排除 home / market 这类框架视图） */
-export type ToolPluginId = Exclude<PluginId, "home" | "market">;
+/** 主框架视图（home / market）+ 插件注册表中自动推导出的工具 id */
+export type PluginId = "home" | "market" | ToolPluginId;
 
 export interface ClipItem {
   id: string;

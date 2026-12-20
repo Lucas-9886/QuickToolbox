@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import Icon from "@/components/Icon.vue";
+import { copyWithToast } from "@/core/actions";
 import { api, errText } from "@/core/api";
 import { toast } from "@/core/toast";
 import type { TargetLang, TranslateHistoryItem, TranslateResult } from "@/core/types";
@@ -43,14 +44,9 @@ async function runTranslate() {
   }
 }
 
-async function copyOutput() {
+function copyOutput() {
   if (!output.value) return;
-  try {
-    await api.copyText(output.value);
-    toast("译文已复制", "success");
-  } catch (e) {
-    toast(errText(e), "error");
-  }
+  void copyWithToast(output.value, "译文已复制");
 }
 
 function clearAll() {
