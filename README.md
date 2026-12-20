@@ -1,142 +1,243 @@
 # QuickToolbox
 
-本地优先的轻量效率工具箱 —— 默认 **双击 Ctrl** 呼出，内置 **剪贴板历史（键盘优先、图片灯箱/置顶窗顺手缩放平移、可置顶到桌面）**、**备忘录**、**翻译（国内免费源优先）**、**高级截屏（框选标注 / 智能选窗 / 放大镜取色 / 钉桌面）**，以及 **计算器 / 时间戳 / 编解码 / JSON / 密码生成** 5 个离线小工具；通过 **插件市场** 点亮爱心即可把插件加入主菜单。
+**本地优先、AI 原生可扩展的桌面效率工具箱。**
 
-- 技术栈：**Tauri 2（Rust）+ Vue 3 + TypeScript + Vite**
-- 运行时：Windows 自带 WebView2（无需内嵌 Chromium）；主窗口按需创建、隐藏后自动释放界面
-- 视觉：**Aurora Glass** 极光玻璃设计 —— 极光渐变背景 + 细颗粒噪点 + 双层高光玻璃卡片
-- 数据：全部保存在本机 `%APPDATA%\com.quicktoolbox.desktop\`（`data.json` + `images/`），不联网（翻译除外）；截屏默认保存到 `D:\QuickToolbox\Screenshots`
+一个轻量的 Windows 启动器式工作台：默认双击 `Ctrl` 呼出，内置 9 个常用工具；主框架与工具解耦，新增工具只需在插件注册表登记一个组件——**把需求交给 AI，就能直接在项目里接入开发**。
 
-## 功能一览
+[![Version](https://img.shields.io/badge/version-0.5.0-6c8cff)](CHANGELOG.md)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6)](#)
+[![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB)](https://tauri.app)
+[![Vue](https://img.shields.io/badge/Vue-3.x-42b883)](https://vuejs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6)](https://www.typescriptlang.org)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-| 插件 | 能力 |
-| --- | --- |
-| 插件市场 | 内置 9 个插件分「核心插件（4）/ 离线小工具（5）」两组展示；点 **爱心** 即可加入 / 移出主菜单（首页卡片与左侧栏同步变化），支持「恢复默认」；未加入的插件仍保留在市场里可随时加回 |
-| 截屏 | **高级本地截屏**：冻结画面框选；悬停高亮真实窗口边界并显示标题与尺寸，单击选中整个窗口；8 个手柄缩放 / 拖动移动选区；**放大镜 + 十六进制取色 + 像素坐标**；矩形 / 椭圆 / 箭头 / 画笔 / 荧光笔 / 马赛克 / 文字（支持中文输入）/ 序号，8 色 + 自定义、三档粗细、撤销重做；**Enter 复制**（同时记入剪贴板历史）、**Ctrl+S 另存 PNG**（默认 `D:\QuickToolbox\Screenshots`）、**Ctrl+P 钉在桌面**；支持整屏、延时 3 / 5 秒倒计时、全局热键（默认 `Ctrl+Alt+A`，可在设置录制 / 关闭）、托盘入口与工作台 |
-| 剪贴板 | 自动记录复制的文字 / 图片（350ms 轮询去重）；**键盘优先**：`↑/↓` 选择、`Enter` 复制、`空格` 预览（图片开灯箱 / 文本看全文）、`Ctrl+1~9` 快复制、`Ctrl+D` 收藏、`Del` 删除、`Ctrl+F` 搜索；标签页计数（全部 / 文本 / 图片 / 收藏）；**收藏条目自动置顶**；图片行显示真实像素尺寸；**图片灯箱**：以指针为锚点的滚轮/双指捏合缩放、边界约束平移 + 惯性、适应窗口 ↔ 1:1 实际像素、多图左右切换、尺寸与缩放状态栏；**置顶到桌面**：无边框便签窗（可拖动、8 向把手调大小、总在最前、重启恢复），图片置顶窗支持滚轮定点缩放、放大后拖动平移、适应状态拖动整图移动窗口、悬浮缩放条；**图片放大预览**灯箱里可直接复制 / 置顶 |
-| 备忘录 | 新建 / 编辑 / 删除 / 置顶；输入自动保存（450ms 防抖）；列表搜索；本地持久化 |
-| 翻译 | 中 ⇄ 英自动识别方向；**国内免费源优先**：彩云小译（国内直连、免 Key 体验 Token，可填自己的 Token）→ Google → MyMemory 自动降级；可选 百度翻译开放平台（AppID + 密钥，有免费额度）、DeepL、OpenAI 兼容大模型（内置 智谱 GLM-4-Flash / 硅基流动 Qwen / DeepSeek / Ollama 本地 预设）；翻译历史；一键复制译文 |
-| 计算器 | 支持 `+ − × ÷ ^ ( )`、百分号、`pi` / `e`、`sqrt sin cos tan ln log abs round` 等函数与隐式乘法（`2pi`、`2(3+4)`）；输入即出结果，Enter / `=` 复制结果并记入最近计算；首页搜索框输入算式也能直接出结果 |
-| 时间戳 | 实时显示当前 Unix 秒 / 毫秒与本地时间；10 位秒 / 13 位毫秒与日期时间双向换算，附 UTC、ISO 8601 与星期，一键复制 |
-| 编解码 | Base64（UTF-8 安全，兼容 URL-safe 与缺省填充）与 URL 编解码，编码 / 解码即时切换，支持「互换」反向转换 |
-| JSON | 格式化（2 / 4 空格 / Tab）、压缩、语法校验与错误行列定位，全部本地处理 |
-| 密码生成 | 长度 8–64，大小写 / 数字 / 符号可选、可排除易混淆字符；使用 `crypto.getRandomValues` + 拒绝采样生成，实时显示强度条与熵值，可隐藏 / 复制 |
-| 主框架 | **双击 Ctrl** 呼出 / 收起（默认，不占用系统全局热键，避免与 uTools 等重复干扰；也可在设置里按键录制任意组合键，如 `Ctrl+Alt+K`，被占用会给出可读提示）；**开机自启**（设置 → 启动与性能）；**低内存模式**（启动不加载 WebView2，隐藏约 3.2 秒后释放界面，常驻仅约 15–30 MB）；系统托盘（左键切换显示，右键菜单直达各插件 / 插件市场）；失焦自动隐藏；统一搜索框（搜剪贴板 / 备忘录、算式即时计算、时间戳换算预览，输入一句话直接翻译或新建备忘录） |
+<img src="docs/screenshots/home.png" alt="QuickToolbox 首页" width="880" />
+
+## 为什么是 QuickToolbox
+
+- **本地优先，隐私友好**：剪贴板、备忘录、翻译历史、设置全部保存在本机 `data.json`，无账号、无遥测；除翻译外全部离线运行。
+- **足够轻**：Tauri 2 + 系统 WebView2，安装包约 2 MB；主窗口按需创建、隐藏约 3 秒后释放界面，常驻内存约 15–30 MB。
+- **不抢快捷键**：默认「双击 Ctrl」呼出，不占用系统全局热键，不和 uTools 等工具打架；也可录制任意组合键。
+- **手感优先**：键盘完整的剪贴板（指针锚点缩放的图片灯箱、可缩放/平移/8 向调尺寸的置顶图片窗）、智能选窗 + 标注 + 取色的截屏编辑器、统一搜索。
+- **优雅的皮肤**：Aurora Glass 极光玻璃设计系统——极光渐变、噪点纹理、双层高光玻璃卡片。
+- **为 AI 准备的插件框架**：主框架只看一张 `PLUGINS` 注册表和约定目录；新工具可以是 0 行 Rust 的纯前端 Vue 组件，也可以接入完整的 Rust 原生能力。
+
+## 内置工具
+
+| 插件 | 分组 | 能力 |
+| --- | --- | --- |
+| **截屏** | 核心 | 高级本地截屏：冻结画面框选；悬停高亮真实窗口并显示标题/尺寸，单击选整窗；8 手柄缩放与移动；放大镜取色（HEX + 像素坐标）；矩形 / 椭圆 / 箭头 / 画笔 / 荧光笔 / 马赛克 / 文字（中文）/ 序号，8 色 + 自定义、三档粗细、撤销重做；`Enter` 复制（写入剪贴板历史）、`Ctrl+S` 另存 PNG、`Ctrl+P` 钉桌面；支持整屏、3/5 秒延时、全局热键与托盘入口 |
+| **剪贴板** | 核心 | 自动记录文字 / 图片历史；键盘优先：`↑/↓` 选择、`Enter` 复制、`空格` 预览、`Ctrl+1~9` 快复制、`Ctrl+D` 收藏、`Del` 删除、`Ctrl+F` 搜索；标签计数、收藏置顶、图片尺寸展示；图片灯箱支持指针锚点缩放、边界约束平移 + 惯性、适应 ↔ 1:1、多图切换；可置顶到桌面为无边框便签窗，图片置顶窗支持缩放/平移/整窗拖动/8 向拉伸并记住位置尺寸 |
+| **备忘录** | 核心 | 新建 / 编辑 / 删除 / 置顶；450ms 防抖自动保存；本地搜索；数据持久化 |
+| **翻译** | 核心 | 中 ⇄ 英自动识别；国内免费源优先：彩云小译 → Google → MyMemory 自动降级；可选百度翻译（免费额度）、DeepL、OpenAI 兼容大模型（内置智谱 GLM-4-Flash / 硅基流动 Qwen / DeepSeek / Ollama 预设）；翻译历史与一键复制 |
+| **计算器** | 工具 | 支持 `+ − × ÷ ^ ( ) %`、`pi` / `e`、`sqrt sin cos tan ln log abs round` 与隐式乘法；输入即出结果，首页搜索框直接算算式 |
+| **时间戳** | 工具 | Unix 秒 / 毫秒 ↔ 本地时间双向换算，附 UTC、ISO 8601、星期与一键复制 |
+| **编解码** | 工具 | Base64（UTF-8 安全，兼容 URL-safe 与缺省填充）与 URL 编解码，支持反向互换 |
+| **JSON** | 工具 | 格式化（2/4 空格/Tab）、压缩、语法校验与错误行列定位，全部本地完成 |
+| **密码生成** | 工具 | 长度 8–64，大小写/数字/符号可选、可排除易混淆字符；`crypto.getRandomValues` + 拒绝采样，实时强度与熵值 |
+
+**主框架能力**：双击 Ctrl / 自定义热键呼出、系统托盘、失焦自动隐藏、开机自启、低内存模式、统一搜索框（剪贴板 / 备忘录匹配、算式即时计算、时间戳换算预览、一句话翻译 / 新建备忘录）、**插件市场**（点亮爱心把工具加入主菜单，首页卡片与左侧栏同步）。
 
 ## 界面预览
 
-| 首页（统一搜索） | 剪贴板历史 | 图片放大预览（灯箱） |
+| 剪贴板（键盘优先） | 图片灯箱 | 置顶图片窗 |
 | --- | --- | --- |
-| ![](docs/screenshots/home.png) | ![](docs/screenshots/clipboard.png) | ![](docs/screenshots/clipboard-lightbox.png) |
+| ![](docs/screenshots/clipboard.png) | ![](docs/screenshots/clipboard-lightbox.png) | ![](docs/screenshots/pin.png) |
 
-| 高级截屏工作台 | 框选与标注（覆盖层） | 延时倒计时 |
+| 高级截屏工作台 | 框选与标注 | 延时倒计时 |
 | --- | --- | --- |
 | ![](docs/screenshots/screenshot.png) | ![](docs/screenshots/screenshot-overlay.png) | ![](docs/screenshots/screenshot-countdown.png) |
 
-| 插件市场（爱心加入主菜单） | 设置（快捷键录制 / 截屏热键 / 开机自启） | 翻译（彩云小译） |
+| 插件市场 | 设置 | 翻译 |
 | --- | --- | --- |
 | ![](docs/screenshots/market.png) | ![](docs/screenshots/settings.png) | ![](docs/screenshots/translate.png) |
 
-| 置顶到桌面便签 | 备忘录 | 计算器 |
+| 备忘录 | 计算器 | 时间戳 |
 | --- | --- | --- |
-| ![](docs/screenshots/pin.png) | ![](docs/screenshots/notes.png) | ![](docs/screenshots/calculator.png) |
+| ![](docs/screenshots/notes.png) | ![](docs/screenshots/calculator.png) | ![](docs/screenshots/timestamp.png) |
 
-| 时间戳 | 编解码 | JSON |
+| 编解码 | JSON | 密码生成 |
 | --- | --- | --- |
-| ![](docs/screenshots/timestamp.png) | ![](docs/screenshots/codec.png) | ![](docs/screenshots/json.png) |
+| ![](docs/screenshots/codec.png) | ![](docs/screenshots/json.png) | ![](docs/screenshots/password.png) |
 
-| 密码生成 |
-| --- |
-| ![](docs/screenshots/password.png) |
+## 插件框架：让 AI 直接给你加一个新工具
+
+QuickToolbox 不是一堆写死的页面，而是 **「主框架 + 插件」**：
+
+```text
+┌──────────────────────────── 主框架（只实现一次） ────────────────────────────┐
+│  App.vue · registry.ts · HomeView · MarketView · SettingsModal · 托盘/热键    │
+│   侧栏 / 首页卡片 / 插件市场爱心 / 统一搜索 / 低内存 / Aurora Glass 设计系统   │
+└───────────────────────────────────┬──────────────────────────────────────────┘
+                                    │  PLUGINS: PluginMeta[]
+        ┌───────────────────────────┼────────────────────────────┐
+        ▼                           ▼                            ▼
+  plugins/clipboard            plugins/screenshot           plugins/<你的工具>/
+  Vue 视图 + Rust 命令         覆盖层 + 原生截屏             XxxView.vue（+ 可选 xxx.rs）
+```
+
+一个工具的最小接入面只有 5 处：
+
+1. `src/core/types.ts`：`PluginId` 联合类型加上新 id；
+2. `src/components/icons.ts`：补一个 24×24 线性图标；
+3. `src/plugins/<id>/<Name>View.vue`：工具界面（参考 `src/plugins/codec/CodecView.vue`，纯前端工具 **0 行 Rust** 即可运行）；
+4. `src/plugins/registry.ts`：在 `PLUGINS` 中登记名称、简介、图标、主色、分组 `core | tool`；
+5. `src/App.vue` + `src/views/HomeView.vue`：挂载视图并补一句首页统计文案。
+
+完成之后，工具会自动获得：插件市场卡片、爱心开关、首页卡片、左侧栏入口、统一主题皮肤与持久化位置。需要文件系统 / 系统 API / 网络 / 原生窗口时，再新增 `src-tauri/src/<id>.rs` 并在 `lib.rs` 的 `generate_handler!` 与 `src/core/api.ts` 中登记命令即可。
+
+### 三步让 AI 写一个新工具
+
+1. 打开本仓库（或 `git clone` 到本地），用任意能读写本地文件的 AI 编码工具打开项目目录（Claude Code / Codex CLI / Cursor / GitHub Copilot / Trae 等）。
+2. 把下面提示词粘贴给它，替换「工具需求」。
+3. 让它运行 `npm run typecheck` 与 `.\scripts\check.ps1`，通过后你只需在插件市场点亮新工具的爱心。
+
+```text
+你在 QuickToolbox 仓库中工作。这是一个 Tauri 2（Rust）+ Vue 3 + TypeScript + Vite 的
+「本地优先桌面效率工具箱」框架：主框架负责侧栏 / 首页 / 插件市场 / 设置 / 托盘 /
+全局呼出，插件位于 src/plugins/<id>/，在 src/plugins/registry.ts 登记。
+
+[任务]
+新增一个插件「<工具名称>」（id: <kebab-case-id>），加入「离线小工具」分组。
+
+[功能需求]
+- <1~5 条：输入、输出、核心交互、边界情况>
+- <是否需要本地持久化 / 文件 / 系统 / 网络能力？>
+
+[先读这些文件]
+- docs/ADD_PLUGIN.md 与 docs/ARCHITECTURE.md
+- src/plugins/registry.ts、src/core/types.ts、src/components/icons.ts、src/core/api.ts
+- src/App.vue、src/views/HomeView.vue、src/views/MarketView.vue
+- 参考：src/plugins/codec/CodecView.vue（纯前端小工具）
+
+[约束]
+1. 按 docs/ADD_PLUGIN.md 清单接入，不修改无关文件与现有插件行为。
+2. 纯前端能完成就不写 Rust；需要后端时按约定加 xxx.rs、注册命令并封装 api.ts，
+   持久化字段必须兼容旧 data.json。
+3. 本地优先：不加遥测、不上传输入、不引外部 CDN/字体；非必要不新增依赖。
+4. 沿用 Aurora Glass 皮肤：复用 global.css 公共类与设计令牌，私有样式放 <style scoped>。
+5. 键盘可操作，空输入/错误输入有清楚提示；TypeScript strict 通过。
+
+[验收]
+运行并确保通过：npm run typecheck、.\scripts\check.ps1
+最后输出改动文件、功能说明、手测步骤与遗留风险。
+```
+
+更完整的步骤、含 Rust 后端的接法、示例需求和验收清单见 **[docs/ADD_PLUGIN.md](docs/ADD_PLUGIN.md)**。
+
+> 说明：当前「插件市场」是本地内置插件市场（编译进主程序、不联网、零加载开销），爱心只控制主菜单显示；它不是在线的第三方应用商店。演进为动态插件生态的设想见 `docs/ROADMAP.md`。
 
 ## 快速开始
 
-前置要求：Node.js ≥ 20、Rust（stable，`x86_64-pc-windows-msvc`）、Visual Studio 生成工具（C++ 工作负载）。
+**前置要求**：Windows 10/11（WebView2）、Node.js ≥ 20、Rust stable（`x86_64-pc-windows-msvc`）、Visual Studio 生成工具（C++ 工作负载）。
 
 ```powershell
-cd D:\QuickToolbox
-npm install          # 安装前端依赖
-npm run typecheck    # vue-tsc 类型检查
-npm run tauri:dev    # 开发模式（热更新）
-npm run tauri:build  # 发布构建（生成 exe 与 NSIS 安装包）
-```
+git clone https://github.com/your-github-username/QuickToolbox.git
+cd QuickToolbox
 
-> 本机环境提示：Rust 工具链与 VS 生成工具都装在 D 盘（`D:\rust`、`D:\VSBuildTools`），
-> 已通过用户环境变量 `RUSTUP_HOME` / `CARGO_HOME` 与 PATH 配置好；若在其它终端里找不到 `cargo`，重开一个终端即可。
+npm install            # 安装前端依赖
+npm run tauri:dev      # 开发模式（热更新，编译调试版 Rust）
+npm run typecheck      # vue-tsc 类型检查
+.\scripts\check.ps1    # 一键质量闸门：类型检查 + 前端构建 + Rust 单测
+
+npm run tauri:build    # 发布构建：生成便携版 exe 与 NSIS 安装包
+```
 
 构建产物：
 
-- 可执行文件：`src-tauri\target\release\quick-toolbox.exe`
-- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_0.5.0_x64-setup.exe`
+- 便携版：`src-tauri\target\release\quick-toolbox.exe`
+- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_<version>_x64-setup.exe`
 
-## 使用说明
+`.\scripts\check.ps1` 是 PowerShell 脚本；如果使用其它终端，可分别运行 `npm run typecheck`、`npm run build` 与 `cd src-tauri && cargo test --lib`。
 
-- **呼出 / 收起**：连按两下 `Ctrl`（默认，间隔 460ms 内、中间不按其它键）；也可在 设置 → 呼出方式 中直接按键录制组合键（字母 / 数字 / F1–F12 / 空格 + 修饰键），或一键切回 `双击 Ctrl / 双击 Alt / 双击 Shift`。窗口失焦会自动隐藏（可在设置关闭）。
-- **插件市场 / 主菜单**：左侧栏心形图标（或托盘右键「插件市场」）进入；点插件卡片上的爱心加入主菜单，再点一次移出；「恢复默认」回到剪贴板 / 备忘录 / 翻译三个核心插件。
-- **开机自启与低内存**：设置 → 启动与性能 勾选「开机自动启动」；「隐藏后释放界面内存」默认开启，面板隐藏约 3.2 秒后销毁 WebView 释放内存，下次呼出自动重建。
-- **首页搜索**：输入关键词会实时匹配「剪贴板历史 / 备忘录」，并提供直接动作：输入算式直接显示结果（Enter 复制）、10 / 13 位数字显示时间戳换算、翻译这段文字、在剪贴板中搜索、新建备忘录。`↑` `↓` 选择，`Enter` 确认，`Esc` 清空 / 返回 / 收起。
-- **剪贴板键盘操作**：在剪贴板页 `↑/↓`（或 `Home/End`）移动选中行，`Enter` 复制回剪贴板，`空格` 预览（图片打开灯箱，文本打开全文预览），`Ctrl+1~9` 直接复制当前可见的前 9 条，`Ctrl+D` 收藏 / 取消收藏，`Delete` 删除，`Ctrl+F` 或 `/` 聚焦搜索；搜索框内 `↑/↓` 可直接移动列表、`Enter` 复制、`Esc` 清空 / 失焦。鼠标划过条目也会同步选中。
-- **剪贴板置顶到桌面**：剪贴板页面每条记录悬停（或选中）后点 📌 图钉按钮，即可在桌面生成一个便签悬浮窗；拖动标题栏或**适应状态下的图片本体**可移动窗口，四边 / 四角共 8 个把手可拉伸窗口（右下角有握把提示），右下角缩放条可调图片显示；图钉按钮切换「总在最前」，复制按钮把内容写回剪贴板。图片置顶窗：滚轮以指针为中心缩放，放大后拖动图片平移，双击在适应 / 1:1 间切换，`+/-/0/1` 键盘缩放；关闭或重启后位置与尺寸恢复。
-- **查看大图 / 灯箱**：剪贴板里图片条目的缩略图（或选中后按空格 / 放大镜按钮）打开灯箱。滚轮或双指捏合**以指针为中心**缩放（89%→168% 指针下像素不动），放大后按住拖动平移（有边界约束与轻惯性），`适应` 一屏显示、`1:1` 按实际像素显示，`0` / `1` / `+` / `-` 快捷键也可用；多张图片可用两侧箭头或 `←/→` 循环切换；双击图片在适应 ↔ 1:1 间切换；`Ctrl+C` 复制图片、`Ctrl+P` 置顶到桌面，`Esc` / 空格 / 点击图片外遮罩关闭。置顶窗里的图片同样支持滚轮缩放与拖动平移。
-- **高级截屏**：全局按 `Ctrl+Alt+A`（或托盘右键「截屏」、工作台按钮）进入。悬停窗口会高亮边界并显示标题，单击选中整窗；按住拖动自由框选；移动鼠标打开放大镜看像素色值与坐标。框选后可加矩形 / 椭圆 / 箭头 / 画笔 / 荧光笔 / 马赛克 / 文字 / 序号，`Ctrl+Z` 撤销、`Ctrl+Shift+Z` 重做，工具快捷键 `V R E A P H M T N`。`Enter` 或双击选区内复制，`Ctrl+S` 另存 PNG，`Ctrl+P` 钉在桌面；`Esc` / 右键取消。截屏热键可在 设置 → 截屏 录制、选用预设或关闭；截屏过程中再次按热键可直接取消。
-- **小工具**：加入主菜单后可从左侧栏图标或首页卡片进入 计算器 / 时间戳 / 编解码 / JSON / 密码生成，全部离线运行；计算器与时间戳也接入了首页统一搜索。
-- **数据位置**：设置弹窗底部会显示当前数据目录（Windows: `C:\Users\<你>\AppData\Roaming\com.quicktoolbox.desktop`）。
+## 使用说明与快捷键
 
-## 目录结构
+| 场景 | 操作 |
+| --- | --- |
+| 呼出 / 收起主面板 | 默认 **双击 `Ctrl`**（可在 设置 → 呼出与窗口 中录制任意组合键或切换双击 Alt / Shift）；`Esc` 逐级返回并收起 |
+| 插件市场 / 主菜单 | 左侧栏心形图标或托盘右键；点卡片上的爱心把插件加入 / 移出主菜单；「恢复默认」回到 剪贴板 / 备忘录 / 翻译 / 截屏 四个核心插件 |
+| 开机自启 / 低内存 | 设置 → 启动与性能：勾选开机自启；「隐藏后释放界面内存」默认开启，隐藏约 3.2 秒后释放 WebView，再呼出自动重建 |
+| 首页统一搜索 | 输入关键词匹配剪贴板 / 备忘录；算式即时出结果；10 / 13 位数字显示时间戳换算；一句话可直接翻译或新建备忘录；`↑/↓` 选择，`Enter` 确认，`Esc` 清空 / 返回 |
+| 剪贴板键盘 | `↑/↓`（`Home/End`）选择，`Enter` 复制，`空格` 预览（图片开灯箱 / 文本全文预览），`Ctrl+1~9` 复制前 9 条，`Ctrl+D` 收藏，`Delete` 删除，`Ctrl+F` 或 `/` 搜索；搜索框内 `↑/↓` 移动、`Enter` 复制、`Esc` 清空 / 失焦 |
+| 图片灯箱 | 点击缩略图或选中后按 `空格` 打开；滚轮 / 双指捏合以指针为中心缩放；放大后拖动平移；`适应` ↔ `1:1`（双击图片、`0` / `1` / `+` / `-`）；`←/→` 或两侧按钮切换多图；`Ctrl+C` 复制、`Ctrl+P` 置顶、`Esc` / `空格` / 点遮罩关闭 |
+| 置顶图片窗 | 滚轮定点缩放；放大后拖动平移；适应状态按住图片拖动整个窗口；四边 / 四角 8 个把手调窗口尺寸（右下角握把）；双击适应 ↔ 1:1；`+/-/0/1` 键盘缩放；标题栏可拖动，图钉切换总在最前，复制回剪贴板，位置与尺寸自动记忆 |
+| 高级截屏 | 全局 `Ctrl+Alt+A`（可在设置录制或关闭），或托盘 / 工作台入口。悬停高亮窗口单击选整窗；拖动自由框选；移动看放大镜色值与坐标；标注工具 `V R E A P H M T N`；`Ctrl+Z` / `Ctrl+Shift+Z` 撤销重做；`Enter` 复制、`Ctrl+S` 另存 PNG、`Ctrl+P` 钉桌面；`Esc` / 右键取消；工作台提供整屏与 3 / 5 秒延时 |
+| 数据位置 | 设置弹窗底部显示当前数据目录（Windows：`%APPDATA%\com.quicktoolbox.desktop\`，包含 `data.json` 与 `images/`） |
 
-```
-D:\QuickToolbox
-├─ index.html                 入口 HTML
-├─ package.json / vite.config.ts / tsconfig*.json
-├─ CHANGELOG.md               版本变更记录
-├─ scripts/gen-icon.mjs       应用图标生成脚本（无第三方依赖）
-├─ scripts/dev-env.ps1        在当前终端加载 D 盘工具链环境
-├─ scripts/check.ps1          一键质量检查（类型检查 + 前端构建 + Rust 测试）
-├─ docs/ARCHITECTURE.md       架构与插件协议文档
-├─ docs/DEV_GUIDE.md          迭代开发手册（环境 / 命令 / 发版 / 验收清单）
-├─ docs/ROADMAP.md            版本路线图与待办
-├─ src/                       前端（Vue 3 + TS）
-│  ├─ App.vue                 主面板外壳 / 路由 / 收藏插件 / 全局键盘 / Toast
-│  ├─ core/                   types.ts · api.ts（命令契约）· imageViewer.ts（图片缩放/平移引擎）· utils.ts · toast.ts
-│  ├─ components/             Icon.vue · icons.ts · SettingsModal.vue · PinView.vue · ScreenshotOverlay.vue · ScreenshotCountdown.vue
+截屏默认保存到系统「图片」目录下的 `QuickToolbox\Screenshots`（文件名 `QuickShot_YYYYMMDD_HHMMSS.png`）；如果存在便携目录 `D:\QuickToolbox` 则优先保存到其 `Screenshots` 子目录，也可用环境变量 `QUICKTOOLBOX_SCREENSHOT_DIR` 指定目录，或在保存对话框中选择其它位置。
+
+## 架构与目录
+
+```text
+QuickToolbox
+├─ index.html / package.json / vite.config.ts / tsconfig*.json
+├─ CHANGELOG.md · CONTRIBUTING.md · LICENSE · README.md
+├─ docs/
+│  ├─ ARCHITECTURE.md        架构、窗口模型、命令/事件契约、设计决策
+│  ├─ ADD_PLUGIN.md          插件接入指南 & AI 提示词模板
+│  ├─ DEV_GUIDE.md           开发手册、验收清单、已知坑
+│  ├─ ROADMAP.md             版本路线图
+│  └─ screenshots/           文档截图（脱敏演示数据）
+├─ scripts/
+│  ├─ check.ps1              一键质量闸门（typecheck + build + cargo test）
+│  ├─ dev-env.ps1            可选：当前终端加载自定义工具链环境
+│  └─ gen-icon.mjs           无依赖应用图标生成脚本
+├─ src/                      前端（Vue 3 + TypeScript）
+│  ├─ App.vue                主面板外壳 / 路由 / 收藏插件 / 全局键盘 / 弹窗宿主
+│  ├─ core/                  types.ts · api.ts · imageViewer.ts · utils.ts · toast.ts
+│  ├─ components/            Icon / icons · SettingsModal · PinView · ScreenshotOverlay · ScreenshotCountdown
 │  ├─ plugins/
-│  │  ├─ registry.ts          插件注册表（9 个插件，分组与默认收藏）
-│  │  ├─ clipboard/ClipboardView.vue      剪贴板（含图片放大灯箱）
-│  │  ├─ notes/NotesView.vue              备忘录
-│  │  ├─ translator/TranslateView.vue     翻译
-│  │  ├─ screenshot/ScreenshotView.vue    高级截屏工作台
-│  │  ├─ calculator/          CalculatorView.vue · eval.ts（算式求值器，首页共用）
-│  │  ├─ timestamp/TimestampView.vue      时间戳换算
-│  │  ├─ codec/CodecView.vue              Base64 / URL 编解码
-│  │  ├─ json/JsonView.vue                JSON 格式化 / 校验 / 压缩
-│  │  └─ password/PasswordView.vue        密码生成器
-│  ├─ views/HomeView.vue      首页（统一搜索 + 已收藏插件卡片）
-│  ├─ views/MarketView.vue    插件市场（爱心收藏 / 恢复默认 / 打开）
-│  └─ styles/global.css       设计系统（Aurora Glass 极光玻璃质感）
-└─ src-tauri/                 Rust 后端
-   ├─ Cargo.toml / build.rs / tauri.conf.json
-   ├─ capabilities/default.json  权限（main / pin-* / shot-* 窗口）
-   ├─ icons/                  全套图标（tauri icon 生成）
+│  │  ├─ registry.ts         插件注册表（9 个插件、分组、默认收藏）
+│  │  ├─ clipboard/          剪贴板（列表、文本全文预览、图片灯箱）
+│  │  ├─ screenshot/         截屏工作台
+│  │  ├─ notes/              备忘录
+│  │  ├─ translator/         翻译
+│  │  ├─ calculator/         计算器（eval.ts 求值器，首页共用）
+│  │  ├─ timestamp/ codec/ json/ password/
+│  ├─ views/                 HomeView（统一搜索 + 卡片）· MarketView（插件市场）
+│  └─ styles/global.css      Aurora Glass 设计系统与公共组件样式
+└─ src-tauri/                Rust 后端（Tauri 2）
+   ├─ Cargo.toml · tauri.conf.json · capabilities/default.json
    └─ src/
-      ├─ main.rs              进程入口
-      ├─ lib.rs               按需窗口 / 托盘 / 呼出方式 / 截屏热键 / 开机自启 / 低内存释放 / 命令注册
-      ├─ store.rs             数据模型 + 原子写 JSON + 纯函数 + 单元测试
-      ├─ screenshot.rs        高级截屏：GDI 抓屏 / 窗口枚举 / qtshot 协议 / 覆盖层与倒计时 / 复制·保存·置顶
-      ├─ clipboard.rs         剪贴板监听线程 + 历史命令 + 置顶便签窗管理
-      ├─ notes.rs             备忘录 CRUD
-      └─ translate.rs         多引擎翻译 + 语种检测 + 历史 + 单元测试
+      ├─ main.rs · lib.rs    进程入口、按需窗口、托盘、热键、自启、低内存、命令注册
+      ├─ store.rs            数据模型、原子 JSON 读写、单测
+      ├─ clipboard.rs        剪贴板监听、历史命令、置顶窗
+      ├─ screenshot.rs       原生抓屏、窗口枚举、qtshot 协议、覆盖层、另存/钉桌面
+      ├─ notes.rs            备忘录 CRUD
+      └─ translate.rs        多引擎翻译、语种检测、历史与单测
 ```
+
+详细设计（窗口模型、完整命令/事件契约、关键决策）见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**；维护者手册见 **[docs/DEV_GUIDE.md](docs/DEV_GUIDE.md)**。
+
+## 隐私与本地优先
+
+- **不联网也能用**：剪贴板、备忘录、截屏、计算器、时间戳、编解码、JSON、密码生成全部离线运行。
+- **翻译是唯一的外部请求**：只有在你点击翻译时，待翻译文本才会发送给你在设置中选择的翻译服务（彩云小译 / Google / MyMemory / 百度 / DeepL / 自定义大模型端点）；API Key 只保存在本机 `data.json`。
+- **无账号、无遥测、无自动更新回传**：项目不收集任何使用数据。
+- **数据可带走**：所有用户数据在 `%APPDATA%\com.quicktoolbox.desktop\` 下的 `data.json` 与 `images/`，备份或删除该目录即可迁移 / 重置。
 
 ## 质量保障
 
-- 一键检查：`.\scripts\check.ps1`（类型检查 → 前端构建 → Rust 单元测试，全部通过才返回 0）
-- TypeScript `strict` 全量开启，`npm run typecheck` 通过
-- Rust 侧纯函数单元测试：`cd src-tauri && cargo test`（当前 12 个用例：数据裁剪、去重、摘要、语种检测、彩云 / 百度翻译解析与签名、存储往返、默认收藏插件等）
-- 存储写入使用「临时文件 + 原子重命名」，损坏的 `data.json` 自动回退为空数据而不是崩溃
-- 翻译引擎失败自动降级（彩云小译 → Google → MyMemory），错误信息原样反馈到界面
+- `.\scripts\check.ps1`：`vue-tsc --noEmit` → `vite build` → `cargo test --lib`，全部通过才返回 0。
+- TypeScript `strict` / `noUnusedLocals` / `noUnusedParameters` 全量开启。
+- Rust 单元测试 12 个用例：存储往返、剪贴板去重与裁剪、默认收藏、翻译历史、彩云 / 百度解析与签名、语种检测、损坏文件回退等。
+- 数据写入「临时文件 + 原子重命名」；损坏的 `data.json` 自动回退默认值而不是崩溃。
+- 已在 3840×2160 @ 200% 的真实 Windows 环境完成全链路回归与截图验收（详见 `CHANGELOG.md`）。
 
-## 迭代与路线图
+## 路线图与变更
 
-- 版本计划：`docs/ROADMAP.md`（v0.5.0 剪贴板体验跃升 → v0.6.0 插件化与可扩展）
-- 迭代开发手册：`docs/DEV_GUIDE.md`（环境、命令、发版步骤、真机验收清单、已知坑）
-- 变更记录：`CHANGELOG.md`；源码使用 Git 管理（`main` 分支，`v0.1.0` / `v0.2.0` / `v0.3.0` / `v0.3.1` / `v0.4.0` / `v0.5.0` 标签）
+- **v0.5.0（当前）**：剪贴板体验跃升——指针锚点图片缩放引擎、灯箱与置顶图片窗重做、键盘优先列表、文本全文预览。
+- **v0.6.0**：动态插件生态、数据备份与迁移、更多基础工具（详见 [docs/ROADMAP.md](docs/ROADMAP.md)）。
+- 历史版本见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 参与贡献
+
+欢迎提交 Issue 和 PR！请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；新增工具请按 [docs/ADD_PLUGIN.md](docs/ADD_PLUGIN.md) 操作，可以直接让 AI 编码助手完成接入。
+
+## 致谢
+
+灵感来自 uTools、Ditto、CopyQ、EcoPaste 等优秀的效率工具；本项目与它们没有隶属关系。使用 [Tauri](https://tauri.app)、[Vue](https://vuejs.org)、[Vite](https://vite.dev) 构建。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 QuickToolbox Contributors

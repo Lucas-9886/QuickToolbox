@@ -84,7 +84,7 @@
     "screenshotHotkey": "Ctrl+Alt+A",     // 截屏全局热键；空串表示禁用（仍可用面板 / 托盘触发）
     "autoStart": false,                   // 开机自启（与注册表 Run 项同步）
     "releaseOnHide": true,                // 隐藏后释放主窗口内存（低内存模式）
-    "favoritePlugins": ["clipboard", "notes", "translator"], // 显示在主菜单的插件
+    "favoritePlugins": ["clipboard", "notes", "translator", "screenshot"], // 显示在主菜单的插件
     "clipboardMaxItems": 500,
     "translateProvider": "auto",          // auto | caiyun | google | mymemory | baidu | deepl | llm
     "caiyunToken": "",                    // 留空使用官方免 Key 测试 Token
@@ -171,7 +171,7 @@
 | `screenshot_overlay_ready` | `index: number` | – | 前端截图已绘制完成 → 显示该覆盖层；鼠标所在屏同时 `set_focus()` |
 | `screenshot_action` | `action: "copy"\|"save"\|"pin", pngBase64: string` | `ShotActionResult { canceled,path }` | 导出选区合成图：`copy` 写系统剪贴板并记入剪贴板历史；`pin` 记入历史并按比例创建置顶便签窗（420×340 逻辑像素上限，最小 220×140）；`save` 弹出原生另存为（挂到覆盖层 owner 并居中），取消时 `canceled=true` 不关闭覆盖层 |
 | `screenshot_close_all` | – | – | 关闭全部覆盖层/倒计时窗口、清理会话临时目录与 `CAPTURING` |
-| `screenshot_save_dir` | – | `string` | 默认保存目录（优先 `D:\QuickToolbox\Screenshots`，否则系统图片目录下 `QuickToolbox\Screenshots`） |
+| `screenshot_save_dir` | – | `string` | 默认保存目录（环境变量 `QUICKTOOLBOX_SCREENSHOT_DIR` 优先；Windows 存在 `D:\QuickToolbox` 便携目录时用其 `Screenshots`，否则系统图片目录下 `QuickToolbox\Screenshots`） |
 | `screenshot_open_save_dir` | – | – | 创建并以资源管理器打开保存目录 |
 
 - 自定义协议 `qtshot://`（Windows 下实际 URL 为 `http://qtshot.localhost/{token}/mon{idx}.png`）：`register_uri_scheme_protocol("qtshot", …)`，仅当 `token` 与当前会话一致且文件名为安全字符时读取 `%TEMP%\quicktoolbox-shot\<token>\mon<idx>.png`，返回 `image/png` + `Access-Control-Allow-Origin: *` + `no-store`，使 `<img crossOrigin="anonymous">` 可绘制并 `getImageData` 取色而不污染画布。
@@ -201,7 +201,7 @@
 12. **截屏抓屏用 GDI 而不是 WebView `getDisplayMedia`**：GDI `GetDC(NULL)+BitBlt(CAPTUREBLT)+GetDIBits` 能稳定一次抓取整个虚拟桌面（含硬件加速窗口与多屏），按 `available_monitors` 裁切保存为物理像素 PNG；冻结画面用双 canvas（base 截图 + interactive 标注）承载，坐标统一用画布物理像素，按 `getBoundingClientRect` 比例换算指针位置，不依赖 DPI 猜测；标注渲染字号/线宽/马赛克块乘以 `unit() = canvas.width / rect.width`，导出时把标注 `translate(-x,-y)` 重绘到与选区同尺寸的离屏 canvas。
 13. **截屏窗口模型与焦点**：覆盖层先隐藏创建、前端 `Image` 加载 `qtshot` 图片完成并 `drawImage + getImageData(0,0,1,1)` 成功后才调用 `screenshot_overlay_ready` 显示，避免白闪与画布污染静默失败；鼠标所在屏才 `set_focus()`。文字标注在 `pointerup` 后才创建 `<input>` 并聚焦（避免 pointerdown 打开后被同一次点击的焦点切换 blur）；放大镜容器用 `v-show` 常驻 DOM 保证首次指针移动时 canvas ref 可绘制。
 14. **另存为对话框与覆盖层的层级**：`rfd::FileDialog` 不设父窗口时是普通层级窗口，会被 always-on-top 全屏覆盖层挡住；因此把当前覆盖层（鼠标所在屏 `shot-overlay-<idx>`）设为对话框 owner，并另起轻量线程在对话框可见后按所在显示器物理区域居中（`SetWindowPos` 仅移动、不抢焦点不改尺寸）。`screenshot_action` 声明为 `async`，避免阻塞主线程事件循环。
-15. **截屏默认保存到 D 盘**：遵循本机「尽量避开 C 盘」的约定，`screen_dir` 在 `D:\QuickToolbox` 存在时返回 `D:\QuickToolbox\Screenshots`，否则回退 `picture_dir()/QuickToolbox/Screenshots`。截屏/钉桌面的图片通过 `clipboard::insert_image_history` 写入 `images/<id>.png` 并触发 `clipboard-changed`，剪贴板历史里去重哈希同步更新。
+15. **截屏默认保存目录**：`screen_dir` 优先读取环境变量 `QUICKTOOLBOX_SCREENSHOT_DIR`；Windows 下若存在便携目录 `D:\QuickToolbox` 则保存到 `D:\QuickToolbox\Screenshots`，否则回退 `picture_dir()/QuickToolbox/Screenshots`，方便用户把截图放到空间充足的磁盘。截屏/钉桌面的图片通过 `clipboard::insert_image_history` 写入 `images/<id>.png` 并触发 `clipboard-changed`，剪贴板历史里去重哈希同步更新。
 16. **`CAPTURING` 状态机与一次性清理**：`start_capture` 入口 `swap(true)` 占用状态；后台线程开始时只能调用 `clear_session_dir()` 删除旧会话临时目录，**不能**调用 `cleanup_session`（后者会把 `CAPTURING` 复位为 false，导致新会话刚开始就失去重入保护）；只有真正取消/关闭/全部覆盖层销毁后的兜底清理才复位 `CAPTURING`。
 17. **图片查看器引擎（v0.5.0）**：`src/core/imageViewer.ts` 被灯箱与置顶图片窗共用。zoom 语义为 CSS 比例（1 = 图片 1px 对应 1 CSS px，`fit = min(舞台/图片, 1)` 小图不放大）；`target / cur` 双状态 + rAF 指数平滑（`TAU=42ms`）；缩放锚点公式 `u=(q-target)/s0 → target'=q-u*s1`（q 为相对舞台中心坐标），因此滚轮/按钮/双指捏合都保持指针下像素不动；平移范围按 `±max(0,(图片*zoom-舞台)/2)` 约束，小轴居中、大轴拖到边缘；拖动 1:1 直出并记录速度做 150ms 衰减惯性；`ResizeObserver` 在适应态跟随窗口重算 fit，非适应态仅 clamp；切换图片/尺寸变化通过 `watch(sizeRef)` 重置到适应。灯箱与置顶窗仅负责 DOM 事件绑定与工具栏；置顶窗在 `!canPan` 时把单指拖动转为 `startDragging()` 移动窗口，在 `canPan` 时交给引擎平移，窗口尺寸变化仍由 `Resized` 事件按逻辑像素持久化。
 18. **剪贴板列表键盘优先（v0.5.0）**：`ClipboardView.vue` 在 window 上注册 capture 级弹层键盘处理（灯箱/文本预览，优先于 App.vue 的 Esc 返回首页）与普通级列表快捷键；列表加载时收藏优先排序（`pinned desc, createdAt desc`），标签页计数来自一次额外的全量 `clipboard_list(null, "all")`；图片尺寸由 `imageDataUrl` 解码后缓存到 `imgMeta`；鼠标点击侧栏/标签按钮后，方向键移动选中会主动 blur 非搜索框元素，避免 `button` 吞掉空格/回车。全文预览仅存内存 `textPeek`，不新增后端命令。
@@ -212,12 +212,13 @@
 
 1. （可选）在 `src-tauri/src/` 新建模块实现命令，并在 `lib.rs` 的 `generate_handler!` 中登记；
 2. （可选）在 `src/core/api.ts` 增加类型化封装，`src/core/types.ts` 增加类型；
-3. 在 `src/plugins/<name>/` 编写视图组件（`.view` 布局，参考现有插件；共享样式见 `global.css` 的「小工具公共样式」）；
-4. 在 `src/plugins/registry.ts` 的 `PLUGINS` 中登记元数据（id / 名称 / 图标 / 主色 / group: core|tool）；需要默认出现在主菜单的再更新 `DEFAULT_FAVORITES`（以及 `store.rs` 的 `default_favorite_plugins` 与 `KNOWN_PLUGIN_IDS` 白名单）
-5. 在 `App.vue` 的侧栏与视图路由中挂载（`rail` 自动遍历 `PLUGINS`，只需补一个 `v-else-if`）；
-6. 如需托盘入口，在 `lib.rs::build_tray` 中加一个菜单项并 `navigate(app, "<id>")`；
+3. 在 `src/core/types.ts` 的 `PluginId` 联合类型与 `src/components/icons.ts` 的图标集中登记新 id；在 `src/plugins/<name>/` 编写视图组件（根节点 `.view.tool-view`，参考现有插件；共享样式见 `global.css`）；
+4. 在 `src/plugins/registry.ts` 的 `PLUGINS` 中登记元数据（id / 名称 / 图标 / 主色 / group: core|tool）；需要默认出现在主菜单的再同步更新 `DEFAULT_FAVORITES` 与 `store.rs` 的 `default_favorite_plugins()`；
+5. 在 `App.vue` 中 import 视图并补一个 `v-else-if`（`rail` 自动遍历 `PLUGINS`，`isPluginId` 自动识别）；
+6. 在 `HomeView.vue` 的 `statText()` 增加统计文案；如需托盘入口，在 `lib.rs::build_tray` 中加菜单项并 `navigate(app, "<id>")`；
 7. 如希望首页统一搜索直达该工具，在 `HomeView.vue` 的 `rows` 计算属性中增加对应动作行（参考计算器与时间戳）。
 
+> 完整步骤、Rust 后端接法与可直接复制的 AI 提示词见 `docs/ADD_PLUGIN.md`。
 > 这样保证插件与宿主共享同一个 WebView、同一套设计系统与同一份数据文件，安装包只有几 MB。
 > 后续若需要「第三方插件市场」，可在 `core/` 之上抽象 `PluginManifest` 与动态加载层，现有内置插件可作为内置插件保持不动。
 
@@ -225,7 +226,7 @@
 
 - `npm run typecheck`：`vue-tsc --noEmit`，`strict` + `noUnusedLocals` + `noUnusedParameters`
 - `cargo test`（`src-tauri`）：12 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析）
-- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到 D 盘、延时倒计时与 Esc 取消）；**v0.5.0 剪贴板体验**（列表 ↑↓/空格/Enter/Ctrl+1~9/Ctrl+D/Delete/Ctrl+F、文本全文预览、灯箱滚轮指针锚点缩放 89%→168%、拖动边界平移、适应↔1:1、多图切换、置顶图片窗滚轮 41%→77%、放大拖动平移、适应态拖动整窗、8 向把手 746×535→626×445 后自动重适应 32%、重启恢复、双击切换）
+- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到默认目录、延时倒计时与 Esc 取消）；**v0.5.0 剪贴板体验**（列表 ↑↓/空格/Enter/Ctrl+1~9/Ctrl+D/Delete/Ctrl+F、文本全文预览、灯箱滚轮指针锚点缩放 89%→168%、拖动边界平移、适应↔1:1、多图切换、置顶图片窗滚轮 41%→77%、放大拖动平移、适应态拖动整窗、8 向把手 746×535→626×445 后自动重适应 32%、重启恢复、双击切换）
 - 截屏相关临时文件：`%TEMP%\quicktoolbox-shot\<token>\mon<idx>.png`（会话结束/取消时删除对应 token 目录；进程异常退出可能遗留，可整体清理 `%TEMP%\quicktoolbox-shot`）；测试脚本与截图均为临时产物，提交前清理。
 - 前端无任何第三方 UI / 图标 / 状态库依赖（运行时仅 `vue` + `@tauri-apps/api`）
 - Rust 侧 release 构建开启 `lto`、`codegen-units=1`、`opt-level="s"`、`strip`，减小产物体积

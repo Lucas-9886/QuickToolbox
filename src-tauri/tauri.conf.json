@@ -20,7 +20,7 @@
     "targets": ["nsis"],
     "category": "Productivity",
     "shortDescription": "本地优先的轻量效率工具箱",
-    "longDescription": "QuickToolbox 是一个本地优先的轻量效率工具箱：全局快捷键呼出，内置剪贴板历史（可置顶到桌面、图片可放大预览）、备忘录、翻译（国内免费源优先），以及计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具。",
+    "longDescription": "QuickToolbox 是一个本地优先、AI 原生可扩展的桌面效率工具箱框架：双击 Ctrl 呼出，内置剪贴板（键盘优先、图片灯箱与置顶窗）、备忘录、翻译（国内免费源优先）、高级截屏（框选标注 / 智能选窗 / 放大镜取色 / 钉桌面），以及计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具；新增工具可按插件规范接入，适合交给 AI 直接开发。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

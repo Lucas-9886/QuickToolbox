@@ -800,8 +800,15 @@ pub fn screenshot_open_save_dir(app: AppHandle) -> Result<(), String> {
 }
 
 fn screen_dir(app: &AppHandle) -> PathBuf {
-    // 本机约定：优先存放在 D 盘项目目录下的 Screenshots，避免占用接近满载的 C 盘；
-    // 当 D:\QuickToolbox 不存在时再回退到系统「图片」目录。
+    // 自定义目录优先：方便把截图保存到指定磁盘（如专门存放截图的数据盘）。
+    if let Ok(custom) = std::env::var("QUICKTOOLBOX_SCREENSHOT_DIR") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    // 便携目录约定：存在 D:\QuickToolbox 时，截图保存在其 Screenshots 子目录；
+    // 其它环境默认回退到系统「图片」目录下的 QuickToolbox/Screenshots。
     #[cfg(windows)]
     {
         let preferred = PathBuf::from("D:\\QuickToolbox");

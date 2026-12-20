@@ -6,56 +6,53 @@
 
 | 内容 | 位置 |
 | --- | --- |
-| 项目根目录（唯一事实来源） | `D:\QuickToolbox` |
+| 项目根目录 | 仓库根目录（随 clone 位置，唯一事实来源） |
 | 功能说明 / 使用说明 | `README.md` |
-| 架构、窗口模型、命令 / 事件契约、设计决策、插件新增步骤 | `docs/ARCHITECTURE.md` |
+| 插件接入指南 & AI 提示词 | `docs/ADD_PLUGIN.md` |
+| 架构、窗口模型、命令 / 事件契约、设计决策 | `docs/ARCHITECTURE.md` |
 | 版本计划 / 待办 | `docs/ROADMAP.md` |
 | 版本变更记录 | `CHANGELOG.md` |
-| 界面截图 | `docs/screenshots\*.png` |
+| 界面截图 | `docs/screenshots/*.png` |
 | 运行时数据（不提交 Git） | `%APPDATA%\com.quicktoolbox.desktop\` |
 
-## 2. 本机开发环境
+## 2. 开发环境
 
-| 组件 | 位置 | 说明 |
+| 组件 | 版本 / 要求 | 说明 |
 | --- | --- | --- |
-| Node.js | `D:\nodejs` | 已加入用户 PATH |
-| Rust（rustup / cargo） | `D:\rust\rustup`、`D:\rust\cargo` | 用户环境变量 `RUSTUP_HOME` / `CARGO_HOME` 已持久化 |
-| VS 生成工具（MSVC + Windows SDK） | `D:\VSBuildTools`，缓存 `D:\VSBuildToolsCache` | Windows SDK 由微软安装器强制在 C 盘（约 1.68 GB），无法重定向 |
-| Git | `D:\CodeTools\Git\cmd\git.exe` | 仓库本地已配置提交身份 |
-| 前端依赖 | `D:\QuickToolbox\node_modules` | 不入库 |
+| Node.js | ≥ 20 | 前端依赖安装、Vite 与 Tauri CLI |
+| Rust | stable（`x86_64-pc-windows-msvc`） | `rustc -V` / `cargo -V` 可查 |
+| VS 生成工具 | C++ 工作负载 + Windows SDK | Rust MSVC 链接所需 |
+| Git | 任意较新版本 | 版本管理 |
+| 前端依赖 | `<repo>\node_modules` | 不入库 |
 
-> 若在新终端里 `cargo` / `node` 找不到，重开终端或执行 `. .\scripts\dev-env.ps1` 在当前会话加载环境变量。
+> 如果工具链安装在自定义目录，可在当前 PowerShell 会话加载对应环境变量（可参考并修改 `scripts/dev-env.ps1`），或重开一个终端。
 
 快捷脚本：
 
-- `scripts/dev-env.ps1`：在当前 PowerShell 会话加载本机 D 盘工具链环境（dot-source：`. .\scripts\dev-env.ps1`）
+- `scripts/dev-env.ps1`：可选的环境加载脚本（按你的本机工具链路径调整后 dot-source：`. .\scripts\dev-env.ps1`）
 - `scripts/check.ps1`：一键质量闸门（类型检查 → 前端构建 → Rust 单元测试）
 
 ## 3. 日常开发命令
 
 ```powershell
-cd D:\QuickToolbox
+cd <你的仓库目录>
 
 npm run typecheck        # vue-tsc --noEmit（必须 0 错误）
 npm run dev              # 仅前端页面（浏览器里看 UI，无 Tauri API，仅供样式调试）
 npm run tauri:dev        # 完整开发模式（热更新；会编译 Rust 调试版）
 
 cd src-tauri
-cargo check              # 快速编译检查（必须 0 警告）
+cargo check              # 快速编译检查
 cargo test --lib         # 单元测试（当前 12 个）
 ```
 
 完整检查：`.\scripts\check.ps1`（退出码 0 才算通过）。
 
-> 若在受限终端里 `npm` 不可用，可直接用：
-> `& "D:\nodejs\node.exe" node_modules\@tauri-apps\cli\tauri.js build`
-> 以及 `node_modules\vue-tsc\bin\vue-tsc.js --noEmit`。
-
 ## 4. 发布构建与发版步骤
 
 ```powershell
-cd D:\QuickToolbox
-.\scripts\dev-env.ps1        # 可选
+cd <你的仓库目录>
+. .\scripts\dev-env.ps1      # 可选：工具链在自定义目录时
 npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 ```
 
@@ -79,7 +76,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 3. 改代码：
    - Rust：`src-tauri\src\{store,clipboard,notes,translate,lib}.rs`；纯逻辑写单元测试（`cargo test --lib`）
    - 前端：`src\plugins\<插件>\*View.vue` + `src\plugins\registry.ts` + `src\core\{types,api}.ts`
-   - 新增插件严格按 `docs/ARCHITECTURE.md` 第 7 节步骤
+   - 新增插件严格按 `docs/ADD_PLUGIN.md` 的清单接入（同时参考 `docs/ARCHITECTURE.md` 第 7 节）
 4. 跑 `.\scripts\check.ps1`
 5. `npm run tauri:build` 后真机验收（第 6 节），改 `CHANGELOG.md`
 6. `git add -A && git commit`；截图更新到 `docs\screenshots\`
@@ -105,25 +102,25 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - [ ] 备忘录：新建 → 输入标题与正文 → 底部出现「已保存 HH:mm:ss」，重启后内容仍在
 - [ ] 翻译：中→英、英→中自动方向正确，默认 `via 彩云小译`（无代理下也应成功），译文可复制；断网时给出可读错误信息
 - [ ] 小工具：首页搜索 `sqrt(2)*3` 出现 `= 4.24264068712` 结果行且 Enter 复制；时间戳 / 编解码 / JSON / 密码生成 页面功能正常（JSON 错误能定位到行、列；密码长度与字符集选项即时生效）
-- [ ] 截屏入口：首页/侧栏出现「截屏」（5 个收藏时首页为一行五列紧凑卡片），工作台四个入口（区域 / 整屏 / 延时 3 秒 / 延时 5 秒）、快捷键表、保存位置 `D:\QuickToolbox\Screenshots` 与「打开目录」正常；托盘右键有「截屏」项
+- [ ] 截屏入口：首页/侧栏出现「截屏」（5 个收藏时首页为一行五列紧凑卡片），工作台四个入口（区域 / 整屏 / 延时 3 秒 / 延时 5 秒）、快捷键表、保存位置（默认目录或 `QUICKTOOLBOX_SCREENSHOT_DIR`）与「打开目录」正常；托盘右键有「截屏」项
 - [ ] 截屏热键：默认 `Ctrl+Alt+A` 打开覆盖层（`QuickToolbox · 截屏`，物理铺满鼠标所在屏）；**覆盖层打开时再次按截屏热键或 Esc/右键都能取消**；再次按热键能重新打开（无 label 冲突、无重入）
 - [ ] 截屏识别与框选：悬停高亮真实窗口边界并显示标题与尺寸；单击选中整窗；拖动自由框选；8 个手柄缩放、拖动选区内部移动；选区尺寸标签实时更新
 - [ ] 放大镜取色：指针悬停/拖动时出现像素放大镜（15×15 → 90px CSS），显示 HEX 与像素坐标；移到文字笔画上能看到像素块与真实色值
 - [ ] 截屏标注：矩形 / 椭圆 / 箭头 / 画笔 / 荧光笔 / 马赛克 / 序号各画一笔；文字工具点击后出现虚线输入框并**保持焦点**，可粘贴中文、Enter 提交、overlay 不关闭；调色盘 8 色 + 自定义、三档粗细生效；Ctrl+Z / Ctrl+Shift+Z 可撤销重做；右键取消
-- [ ] 截屏出口：Enter 复制 → 覆盖层关闭，剪贴板历史新增图片条目（尺寸 = 选区物理像素）；Ctrl+P 钉桌面 → 出现 `QuickToolbox · 置顶` 窗口，`pins` 记录 +1；Ctrl+S 另存 PNG → 居中显示「保存截屏」对话框且不被覆盖层遮挡，保存文件到 D 盘默认目录且尺寸/标注正确，取消后覆盖层仍在
+- [ ] 截屏出口：Enter 复制 → 覆盖层关闭，剪贴板历史新增图片条目（尺寸 = 选区物理像素）；Ctrl+P 钉桌面 → 出现 `QuickToolbox · 置顶` 窗口，`pins` 记录 +1；Ctrl+S 另存 PNG → 居中显示「保存截屏」对话框且不被覆盖层遮挡，保存文件到默认目录且尺寸/标注正确，取消后覆盖层仍在
 - [ ] 延时截屏：工作台点「延时 3 秒」→ 主面板隐藏，顶部出现倒计时卡片（SVG 环递减，Esc 取消有效）；倒计时结束自动进入覆盖层；倒计时过程中再次触发截屏热键可取消
 - [ ] 截屏设置：设置 → 截屏 分组显示当前键帽与生效键；预设切换（如 F1）保存后新热键立即生效、旧热键失效、`activeShotHotkey` 同步；「关闭」后仅面板/托盘可用；截屏热键与主面板热键相同时拒绝保存并提示
 - [ ] 失焦自动隐藏生效（窗口失焦后约 150ms 隐藏；刚呼出后的 600ms 宽限内不会误藏）
 
-## 7. 本机复测 / 自动化注意点
+## 7. 真机复测 / 自动化注意点
 
-- 用 PowerShell 模拟鼠标、截屏前必须先调用 `SetProcessDPIAware()`；本机 3840×2160 @ 200% 缩放，不声明会坐标偏差 2 倍
+- 用 PowerShell 模拟鼠标、截屏前必须先调用 `SetProcessDPIAware()`；高分屏（如 3840×2160 @ 200% 缩放）不声明会坐标偏差 2 倍
 - 主窗口逻辑尺寸 920×620（物理 1848×1252），屏幕居中；首次呼出前 `FindWindow("Tauri Window","QuickToolbox")` 找不到窗口属正常；便签窗默认逻辑 360×260
 - 主窗口由 Rust 动态创建（`MAIN_LABEL = "main"`），隐藏释放后再次呼出会重建；`tauri.conf.json` 里不要重新加静态窗口，否则会破坏低内存模式
 - 默认呼出方式是「双击 Ctrl」（`GetAsyncKeyState` 15ms 轮询）；自动化时 `keybd_event` 需保持按下 ≥ 45ms 再抬起，两次点击间隔约 160ms 最稳。不要用瞬时按下+抬起模拟（可能短于轮询周期）
-- `Alt+Space` 在本机被 uTools 占用，不要在测试里假设 `Alt+Space` 是本程序快捷键
+- 若测试机装有 uTools，`Alt+Space` 可能被其占用，不要在测试里假设 `Alt+Space` 是本程序快捷键
 - 结束进程不要用 `taskkill` / `Stop-Process`（可能挂起）；优先 `$p.Kill()`，若 `.Kill()` 也超时（截屏覆盖层 / WebView2 退出慢时偶尔出现）改用 Win32 `OpenProcess + TerminateProcess` 强杀 PID
-- 截屏自动化：`Ctrl+Alt+A` 用 `keybd_event` 依次按下 Ctrl/Alt/A 再逆序抬起（每次保持 ≥ 35ms）；等待覆盖层就绪用 `FindWindow("Tauri Window","QuickToolbox · 截屏")` 并确认 `IsWindowVisible`（创建时可先隐藏，前端加载截图完成后才显示）；坐标统一用物理像素（`SetProcessDPIAware`），本机 200% 缩放下 2000,1200 物理 = 1000,600 CSS
+- 截屏自动化：`Ctrl+Alt+A` 用 `keybd_event` 依次按下 Ctrl/Alt/A 再逆序抬起（每次保持 ≥ 35ms）；等待覆盖层就绪用 `FindWindow("Tauri Window","QuickToolbox · 截屏")` 并确认 `IsWindowVisible`（创建时可先隐藏，前端加载截图完成后才显示）；坐标统一用物理像素（`SetProcessDPIAware`）；例如 200% 缩放下 2000,1200 物理 = 1000,600 CSS
 - 剪贴板查看器自动化：滚轮用 `mouse_event(0x0800, 0, 0, ±120, 0)`（每次之间 sleep 60ms，给 rAF 平滑留时间）；灯箱/置顶窗拖动用「按下 → 分步 `SetCursorPos` → 抬起」；置顶窗右下角把手在窗口内 `(R-10, B-10)` 物理像素附近，拖到目标位置即触发 `startResizeDragging`，之后用 `GetWindowRect` 核对新尺寸；置顶窗位置/尺寸会被 `Resized`/`Moved` 持久化，测试前备份用户数据
 - 文档截图脱敏：`docs/screenshots/clipboard*.png` 与 `pin.png` 使用演示数据与自绘演示图片生成（不要直接截真实剪贴板内容）；演示数据生成前先备份 `%APPDATA%\com.quicktoolbox.desktop`，截完恢复
 - 截屏文字工具测试：点击后等 ~500ms 再 `Set-Clipboard` + Ctrl+V 粘贴，等 300ms 再 Enter；不要用 `SendKeys` 中文；若覆盖层在 Enter 后消失，多半是输入框没拿到焦点（返回 `onPointerUp/pointerup` 打开逻辑检查）
@@ -161,7 +158,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
   - `data.json`：设置（含 `hotkey / screenshotHotkey / autoStart / releaseOnHide / favoritePlugins`）、剪贴板历史、备忘录、翻译历史、置顶窗位置
   - `images\<itemId>.png`：剪贴板图片原图（截屏复制 / 钉桌面也会写入）
 - 截屏缓存：`%TEMP%\quicktoolbox-shot\<token>\mon<idx>.png`，会话结束 / 取消时由 `screenshot_close_all` / `cleanup_session` 删除；进程被强杀可能残留，直接清空 `%TEMP%\quicktoolbox-shot` 即可
-- 截屏默认保存目录：`D:\QuickToolbox\Screenshots`（`QuickShot_YYYYMMDD_HHMMSS.png`，可在工作台「打开目录」）
+- 截屏默认保存目录：系统「图片」目录下的 `QuickToolbox\Screenshots`（若存在 `D:\QuickToolbox` 便携目录则优先其 `Screenshots` 子目录；可用 `QUICKTOOLBOX_SCREENSHOT_DIR` 指定；文件名 `QuickShot_YYYYMMDD_HHMMSS.png`，可在工作台「打开目录」）
 - 开机自启注册表：`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 值名 `QuickToolbox`（值与 `data.json` 的 `autoStart` 应保持一致；测试时先备份用户真实数据目录）
 - 重置数据：退出程序后删除整个数据目录即可
 - 查看/修改数据前先退出程序，避免内存数据覆盖文件（程序退出时会原子写回）
