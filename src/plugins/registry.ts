@@ -11,8 +11,9 @@ import TimestampView from "@/plugins/timestamp/TimestampView.vue";
 import CodecView from "@/plugins/codec/CodecView.vue";
 import JsonView from "@/plugins/json/JsonView.vue";
 import PasswordView from "@/plugins/password/PasswordView.vue";
+import QuickShareView from "@/plugins/quickshare/QuickShareView.vue";
 
-export type PluginGroup = "core" | "tool";
+export type PluginGroup = "core" | "tool" | "network";
 
 /** 注入给插件 stat 回调的实时统计（插件按需读取） */
 export interface PluginStats {
@@ -142,6 +143,18 @@ export const PLUGINS = definePlugins([
     view: PasswordView,
     stat: "crypto 随机 · 强度评估",
   },
+  {
+    id: "quickshare",
+    name: "快传",
+    tagline: "局域网 · 手机秒传电脑",
+    description:
+      "手机与电脑在同一 Wi-Fi 下扫码即用，无需安装 App：把链接、文字、相册图片或文件直接传到电脑，也能反向发送到手机。",
+    icon: "send",
+    accent: "#38bdf8",
+    group: "network",
+    view: QuickShareView,
+    stat: "局域网直连 · 扫码即用",
+  },
 ]);
 
 /** 所有可收藏到主菜单的工具 id（从 PLUGINS 自动推导，无需手工维护联合类型） */
@@ -150,11 +163,12 @@ export type ToolPluginId = (typeof PLUGINS)[number]["id"];
 /** 注册表中一项插件的完整类型（保留字面量 id，供 HomeView 等组件做精确事件类型） */
 export type RegisteredPlugin = (typeof PLUGINS)[number];
 
-export const GROUP_ORDER: PluginGroup[] = ["core", "tool"];
+export const GROUP_ORDER: PluginGroup[] = ["core", "tool", "network"];
 
 export const GROUP_META: Record<PluginGroup, { title: string; desc: string }> = {
   core: { title: "核心插件", desc: "默认加入主菜单的核心工具" },
   tool: { title: "离线小工具", desc: "按需点亮爱心，把常用的小工具加进主菜单" },
+  network: { title: "局域网互联", desc: "手机与电脑在同一局域网内轻量互传" },
 };
 
 /** 默认加入主菜单的插件（需与 src-tauri/src/store.rs::default_favorite_plugins 保持一致） */

@@ -2,6 +2,7 @@
 
 pub mod clipboard;
 pub mod notes;
+pub mod quickshare;
 pub mod screenshot;
 pub mod store;
 pub mod translate;
@@ -38,6 +39,8 @@ pub struct AppState {
     pub screenshot_hotkey: Mutex<Option<Shortcut>>,
     /// 当前实际生效的截屏快捷键（空串表示未启用 / 全部被占用）
     pub active_screenshot_hotkey: Mutex<String>,
+    /// 局域网快传服务状态（配对码、待确认请求、HTTP 服务句柄）
+    pub quickshare: quickshare::Service,
 }
 
 // ---------------------------------------------------------------------------
@@ -290,7 +293,7 @@ fn toggle_main(app: &AppHandle) {
     }
 }
 
-fn navigate(app: &AppHandle, target: &str) {
+pub(crate) fn navigate(app: &AppHandle, target: &str) {
     if let Some(w) = app.get_webview_window(MAIN_LABEL) {
         mark_shown();
         let _ = w.show();
@@ -529,7 +532,7 @@ fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Setting
     // 主菜单收藏：只保留已知插件 id，去重并保持顺序
     const KNOWN_PLUGINS: &[&str] = &[
         "clipboard", "notes", "translator", "screenshot", "calculator", "timestamp", "codec", "json",
-        "password",
+        "password", "quickshare",
     ];
     let mut favs: Vec<String> = Vec::new();
     for id in &settings.favorite_plugins {
@@ -665,6 +668,9 @@ pub fn run() {
         .register_uri_scheme_protocol("qtshot", |_ctx, request| {
             screenshot::protocol_response(&request)
         })
+        .register_uri_scheme_protocol("qtfile", |_ctx, request| {
+            quickshare::protocol_response(&request)
+        })
         .invoke_handler(tauri::generate_handler![
             get_settings,
             update_settings,
@@ -701,6 +707,25 @@ pub fn run() {
             screenshot::screenshot_save_dir,
             screenshot::screenshot_open_save_dir,
             screenshot::screenshot_action,
+            quickshare::quickshare_status,
+            quickshare::quickshare_set_enabled,
+            quickshare::quickshare_pair_decision,
+            quickshare::quickshare_inbox,
+            quickshare::quickshare_outbox,
+            quickshare::quickshare_devices,
+            quickshare::quickshare_mark_read,
+            quickshare::quickshare_toggle_pin,
+            quickshare::quickshare_delete_item,
+            quickshare::quickshare_clear_inbox,
+            quickshare::quickshare_clear_outbox,
+            quickshare::quickshare_remove_device,
+            quickshare::quickshare_copy_item,
+            quickshare::quickshare_open_item,
+            quickshare::quickshare_save_to_note,
+            quickshare::quickshare_save_as,
+            quickshare::quickshare_send_text,
+            quickshare::quickshare_send_files_dialog,
+            quickshare::quickshare_open_dir,
         ])
         .setup(|app| {
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -716,6 +741,7 @@ pub fn run() {
                 main_creating: Mutex::new(false),
                 screenshot_hotkey: Mutex::new(None),
                 active_screenshot_hotkey: Mutex::new(String::new()),
+                quickshare: quickshare::Service::new(),
             });
 
             // 呼出方式：先按用户设置注册；被占用时按顺序回退（最后兜底为「双击 Ctrl」，不会失败）
@@ -773,6 +799,10 @@ pub fn run() {
 
             // 启动双击修饰键检测线程（轮询 GetAsyncKeyState）
             double_tap::start(handle.clone());
+
+            // 局域网快传：刷新自定义协议图片表；若上次已开启则自动恢复服务
+            quickshare::refresh_protocol_files(&handle);
+            quickshare::autostart_if_enabled(handle.clone());
 
             Ok(())
         })

@@ -6,7 +6,10 @@ import type {
   Note,
   PinData,
   PinEntry,
+  QuickshareStatus,
   Settings,
+  ShareDevice,
+  ShareItem,
   ShotActionResult,
   ShotOverlayInfo,
   TranslateHistoryItem,
@@ -74,6 +77,32 @@ export const api = {
   screenshotOpenSaveDir: () => call<void>("screenshot_open_save_dir"),
   screenshotAction: (action: "copy" | "pin" | "save", pngBase64: string) =>
     call<ShotActionResult>("screenshot_action", { action, pngBase64 }),
+
+  // ---- 局域网快传 ----
+  quickshareStatus: () => call<QuickshareStatus>("quickshare_status"),
+  quickshareSetEnabled: (enabled: boolean) =>
+    call<QuickshareStatus>("quickshare_set_enabled", { enabled }),
+  quicksharePairDecision: (requestId: string, approve: boolean) =>
+    call<QuickshareStatus>("quickshare_pair_decision", { requestId, approve }),
+  quickshareInbox: () => call<ShareItem[]>("quickshare_inbox"),
+  quickshareOutbox: () => call<ShareItem[]>("quickshare_outbox"),
+  quickshareDevices: () => call<ShareDevice[]>("quickshare_devices"),
+  quickshareMarkRead: (id?: string | null) =>
+    call<void>("quickshare_mark_read", { id: id ?? null }),
+  quickshareTogglePin: (id: string) => call<boolean>("quickshare_toggle_pin", { id }),
+  quickshareDeleteItem: (id: string) => call<void>("quickshare_delete_item", { id }),
+  quickshareClearInbox: () => call<number>("quickshare_clear_inbox"),
+  quickshareClearOutbox: () => call<number>("quickshare_clear_outbox"),
+  quickshareRemoveDevice: (deviceId: string) =>
+    call<void>("quickshare_remove_device", { deviceId }),
+  quickshareCopyItem: (id: string) => call<void>("quickshare_copy_item", { id }),
+  quickshareOpenItem: (id: string) => call<void>("quickshare_open_item", { id }),
+  quickshareSaveToNote: (id: string) => call<string>("quickshare_save_to_note", { id }),
+  quickshareSaveAs: (id: string) => call<string | null>("quickshare_save_as", { id }),
+  quickshareSendText: (text: string, title?: string | null) =>
+    call<ShareItem>("quickshare_send_text", { text, title: title ?? null }),
+  quickshareSendFilesDialog: () => call<number>("quickshare_send_files_dialog"),
+  quickshareOpenDir: () => call<void>("quickshare_open_dir"),
 };
 
 /** 把后端返回的错误统一成可读字符串 */

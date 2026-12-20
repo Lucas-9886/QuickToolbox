@@ -59,7 +59,7 @@ Host modules at a glance:
 | Kind | Reference implementations | Files needed | Typical use cases |
 | --- | --- | --- | --- |
 | A. Pure frontend offline tool | `timestamp`, `codec`, `json`, `password`, `calculator` | `XxxView.vue` + one registry entry (+ optional icon) | Text transforms, calculators, formatters, generators, offline viewers |
-| B. Tool with local backend | `notes`, `translator` | Kind A + `xxx.rs` + `core/api.ts` + command registration in `lib.rs` | Local files, system APIs, network requests, heavier native logic |
+| B. Tool with local backend | `notes`, `translator`, `quickshare` | Kind A + `xxx.rs` / `xxx/` module + `core/api.ts` + command registration in `lib.rs` | Local files, system APIs, network requests, long-lived background services (e.g. QuickShare embeds an axum HTTP server and a self-contained mobile page) |
 | C. System-level plugin | `screenshot` (overlay / hotkey / tray), `clipboard` (pinned desktop windows) | Kind B + `capabilities/default.json` permissions + window/hotkey/tray hooks | Global hotkeys, immersive overlays, floating desktop windows |
 
 **Rule of thumb:** if it can be done in the frontend, keep it there. Network features must be explicit and must respect the local-first, no-telemetry principle.
@@ -162,7 +162,7 @@ import UuidView from "@/plugins/uuid/UuidView.vue";
   description: "基于 Web Crypto 生成标准 UUID v4，支持批量生成与一键复制，完全离线。",
   icon: "uuid",
   accent: "#60a5fa",
-  group: "tool",           // "core" (default in main menu) or "tool" (offline utilities)
+  group: "tool",           // "core" (default in main menu), "tool" (offline utilities), or "network" (LAN tools)
   view: UuidView,
   stat: "Web Crypto · offline",  // optional: fixed string or (stats) => string
 },
@@ -308,4 +308,4 @@ The current static registry is a deliberate trade-off: one tiny installer, offli
 - replace the static `view` field with a validated dynamic import + manifest schema;
 - store external plugins in their own data directory with explicit permission declarations.
 
-That is tracked in `docs/ROADMAP.md` after v0.6.0. Until then, the fastest way to add a tool is to follow this guide and submit a PR—or ask your AI coding agent to do it for you.
+That is tracked in `docs/ROADMAP.md` after v0.7.0. Until then, the fastest way to add a tool is to follow this guide and submit a PR—or ask your AI coding agent to do it for you.

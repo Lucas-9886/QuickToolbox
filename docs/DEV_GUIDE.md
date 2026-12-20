@@ -43,7 +43,7 @@ npm run tauri:dev        # 完整开发模式（热更新；会编译 Rust 调�
 
 cd src-tauri
 cargo check              # 快速编译检查
-cargo test --lib         # 单元测试（当前 12 个）
+cargo test --lib         # 单元测试（当前 17 个）
 ```
 
 完整检查：`.\scripts\check.ps1`（退出码 0 才算通过）。
@@ -58,8 +58,8 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 
 产物：
 
-- 可执行文件：`src-tauri\target\release\quick-toolbox.exe`（约 4.9 MB，便携版，可直接运行）
-- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_<version>_x64-setup.exe`（约 1.9 MB，NSIS，currentUser，简体中文 / 英文）
+- 可执行文件：`src-tauri\target\release\quick-toolbox.exe`（约 6.2 MB，便携版，可直接运行）
+- 安装包：`src-tauri\target\release\bundle\nsis\QuickToolbox_<version>_x64-setup.exe`（约 2.4 MB，NSIS，currentUser，简体中文 / 英文）
 
 发版检查清单：
 
@@ -74,7 +74,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 1. 从 `docs/ROADMAP.md` 选一项（或用户提出的新需求），先在这里记录
 2. 涉及数据模型 / 命令 / 事件改动时，同步更新 `docs/ARCHITECTURE.md` 对应契约
 3. 改代码：
-   - Rust：`src-tauri\src\{store,clipboard,notes,translate,lib}.rs`；纯逻辑写单元测试（`cargo test --lib`）
+   - Rust：`src-tauri\src\{store,clipboard,notes,translate,lib}.rs` 与 `quickshare\`；纯逻辑写单元测试（`cargo test --lib`）
    - 前端：`src\plugins\<插件>\*View.vue` + `src\plugins\registry.ts`（import 视图并在 `PLUGINS` 加一条含 `view`/`stat` 的清单）+ 需要时 `src\core\{types,api}.ts`
    - 新增插件严格按 `docs/ADD_PLUGIN.md` 接入：纯前端小工具只需「视图 + registry 一条」；`App.vue` / `HomeView.vue` / `MarketView.vue` / `types.ts` 不再需要为每个插件改动
 4. 跑 `.\scripts\check.ps1`
@@ -110,6 +110,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - [ ] 截屏出口：Enter 复制 → 覆盖层关闭，剪贴板历史新增图片条目（尺寸 = 选区物理像素）；Ctrl+P 钉桌面 → 出现 `QuickToolbox · 置顶` 窗口，`pins` 记录 +1；Ctrl+S 另存 PNG → 居中显示「保存截屏」对话框且不被覆盖层遮挡，保存文件到默认目录且尺寸/标注正确，取消后覆盖层仍在
 - [ ] 延时截屏：工作台点「延时 3 秒」→ 主面板隐藏，顶部出现倒计时卡片（SVG 环递减，Esc 取消有效）；倒计时结束自动进入覆盖层；倒计时过程中再次触发截屏热键可取消
 - [ ] 截屏设置：设置 → 截屏 分组显示当前键帽与生效键；预设切换（如 F1）保存后新热键立即生效、旧热键失效、`activeShotHotkey` 同步；「关闭」后仅面板/托盘可用；截屏热键与主面板热键相同时拒绝保存并提示
+- [ ] 快传：插件市场点亮「快传」爱心 → 打开 → 开启局域网快传；显示主局域网地址、二维码 SVG、6 位配对码、配对链接；同 Wi-Fi 手机扫码（或打开配对链接）自动配对；或手机输入 6 位配对码 → 电脑端允许；手机发送链接/文字/多张图片/文件，电脑端实时出现并可复制（进剪贴板历史）、灯箱缩放、另存、存备忘录、置顶、筛选、清空已读（保留置顶）；电脑发送文字/文件到手机「电脑发来」可打开/复制/下载/内联看图；停止/重新开启服务后已配对设备保留；重启程序自动恢复服务；Windows 防火墙勾选专用网络
 - [ ] 失焦自动隐藏生效（窗口失焦后约 150ms 隐藏；刚呼出后的 600ms 宽限内不会误藏）
 
 ## 7. 真机复测 / 自动化注意点
@@ -127,6 +128,8 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - 模拟粘贴中文时用 `Set-Clipboard` + `Ctrl+V`，不要用 `SendKeys`（当前中文输入法会触发候选栏）；注意 `Set-Clipboard` 写入的内容会被应用剪贴板监听记录，测试完从备份恢复用户数据
 - 程序自身日志：临时排查可在 `src-tauri\src\lib.rs` 或 `screenshot.rs` 写 `%TEMP%\qt-*.log`，**提交前务必删掉调试日志**
 - 测试截屏前备份 `%APPDATA%\com.quicktoolbox.desktop`；复制 / 贴图 / 文字粘贴都会改动剪贴板历史或系统剪贴板；恢复后在 `data.json` 的 `favoritePlugins` 中补上 `screenshot` 并确保 `screenshotHotkey = "Ctrl+Alt+A"`
+- 快传自动化：可给进程设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`，再启动一次 exe 触发单实例 `show_main` 后即可用 CDP 驱动真实 WebView2 界面（读 DOM、点击、截图）；手机端可直接用无头 Chrome/Edge 打开 `http://127.0.0.1:17890/` 并用 CDP `DOM.setFileInputFiles` 驱动文件上传；测试前备份用户数据并清理 `D:\QuickToolbox\QuickShare`（或设置 `QUICKTOOLBOX_QUICKSHARE_DIR` 指向临时目录），结束时恢复 `data.json` 并删除测试生成的 `QuickShare` 文件
+- 快传生成演示截图时，把进程环境变量 `COMPUTERNAME` 设为 `QuickPC` 并预置演示数据（设备 `iPhone 15`、收件箱 4 条、发件箱 3 条）；LAN IP 在文档截图中用图像编辑替换为示例 `192.168.1.24`（避免公开真实内网地址）
 
 ## 8. 已知坑（踩过的）
 
@@ -151,12 +154,18 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 | 置顶无边框窗边缘拖不动 / 图片拖不动 | 无边框透明窗原生边缘不响应 resize；旧实现只有标题栏 34px 可拖 | 自绘 8 向 `.pin-resize` 把手调用 `startResizeDragging`（并在 capabilities 加 `allow-start-resize-dragging`）；适应态拖动图片调用 `startDragging()` 移动整窗，放大态交给 `imageViewer` 平移 |
 | 灯箱滚轮缩放后图片跑丢 / 跳动 | 直接在 `transform-origin:center` 上乘 scale 且不约束平移 | 使用指针锚点公式更新 target 偏移并 clamp 到 `±(图片*zoom-舞台)/2`，rAF 平滑到目标值 |
 | 灯箱双击缩放时先触发关闭 | 点击遮罩关闭与图片点击冲突 | 通过 `insideDisplayedImage()` 判断点击是否在图片范围内，拖动超过 4px 标记 `moved` 不关闭；图片本身 `pointer-events:none` 由舞台统一接收 |
+| 快传自动启动后端口 / 配对码不刷新 | `quickshare_status` 仅在内存服务运行中才生成配对凭据，前端每秒检查过期并触发刷新 | 开启状态写入 `quickshare.enabled`，`autostart_if_enabled` 启动时异步恢复服务；前端每秒倒计时，到期调用 `refreshAll()` 由后端轮换二维码与配对码；服务停止时保留设备但清空配对凭据与失败计数 |
+| 快传手机页刷新后回到配对页 | 手机端令牌仅存同源 `localStorage`，来源包含 IP + 端口 | 电脑 IP/端口变化或设备被移除后需重新配对；页面加载先 `/api/v1/ping` 校验，401 自动回到配对页 |
+| 快传文件名带前导点 / 路径被截断 | 文件名清洗 `trim_matches('.')`、去除路径分隔符与非法字符；落盘名改为 `<itemId>.<ext>` | 测试里不要假设原文件名原样保留；HTTP 响应只返回清洗后的安全文件名，不返回本地路径 |
+| 首页收藏到 6 个时最后一张卡片落单 | `HomeView` 之前把 `.cards` 类名上限设为 5 | 已改为 `Math.min(plugins.length, 6)` 并在 `theme-aurora.css` 增加 `.cards.count-6` 三列两行紧凑布局 |
 
 ## 9. 数据与调试
 
 - 数据目录：`%APPDATA%\com.quicktoolbox.desktop\`
-  - `data.json`：设置（含 `hotkey / screenshotHotkey / autoStart / releaseOnHide / favoritePlugins`）、剪贴板历史、备忘录、翻译历史、置顶窗位置
+  - `data.json`：设置（含 `hotkey / screenshotHotkey / autoStart / releaseOnHide / favoritePlugins`）、剪贴板历史、备忘录、翻译历史、置顶窗位置、快传状态（`enabled / port / devices / inbox / outbox`）
   - `images\<itemId>.png`：剪贴板图片原图（截屏复制 / 钉桌面也会写入）
+- 快传文件目录：`D:\QuickToolbox\QuickShare\files\<itemId>.<ext>`（存在 `D:\QuickToolbox` 时；否则 `%APPDATA%\com.quicktoolbox.desktop\quickshare\files`；可用 `QUICKTOOLBOX_QUICKSHARE_DIR` 覆盖）；`data.json` 里保存文件名 / 路径 / 大小 / 来源设备等元数据；删除条目或清空已读/发件箱时同步删文件
+- 快传局域网服务默认 `0.0.0.0:17890`（占用时顺延 10 个端口），仅展示私有 IPv4，优先物理 Wi-Fi / 以太网，存在物理网卡时隐藏 VMware / 虚拟网桥地址
 - 截屏缓存：`%TEMP%\quicktoolbox-shot\<token>\mon<idx>.png`，会话结束 / 取消时由 `screenshot_close_all` / `cleanup_session` 删除；进程被强杀可能残留，直接清空 `%TEMP%\quicktoolbox-shot` 即可
 - 截屏默认保存目录：系统「图片」目录下的 `QuickToolbox\Screenshots`（若存在 `D:\QuickToolbox` 便携目录则优先其 `Screenshots` 子目录；可用 `QUICKTOOLBOX_SCREENSHOT_DIR` 指定；文件名 `QuickShot_YYYYMMDD_HHMMSS.png`，可在工作台「打开目录」）
 - 开机自启注册表：`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 值名 `QuickToolbox`（值与 `data.json` 的 `autoStart` 应保持一致；测试时先备份用户真实数据目录）

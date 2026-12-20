@@ -110,3 +110,56 @@ export interface TranslateHistoryItem {
 
 export type ClipboardKindFilter = "all" | "text" | "image" | "pinned";
 export type TargetLang = "auto" | "zh-CN" | "en";
+
+// ---- 局域网快传（QuickShare） ----
+export interface ShareDevice {
+  id: string;
+  name: string;
+  platform: "ios" | "android" | "web" | string;
+  pairedAt: number;
+  lastSeenAt: number;
+}
+
+export interface ShareItem {
+  id: string;
+  direction: "in" | "out";
+  kind: "link" | "text" | "image" | "file";
+  title: string;
+  text: string;
+  url: string;
+  fileName: string;
+  filePath: string | null;
+  mime: string;
+  size: number;
+  sourceDeviceId: string;
+  sourceName: string;
+  createdAt: number;
+  read: boolean;
+  pinned: boolean;
+}
+
+export interface PendingPair {
+  id: string;
+  name: string;
+  platform: string;
+  createdAt: number;
+}
+
+export interface QuickshareStatus {
+  running: boolean;
+  enabled: boolean;
+  port: number;
+  urls: string[];
+  primaryUrl: string;
+  /** 一次性配对链接（含二维码令牌，120 秒内有效），可发给手机直接打开自动配对 */
+  pairUrl: string;
+  pairCode: string;
+  pairExpiresAt: number;
+  qrSvg: string;
+  unread: number;
+  deviceCount: number;
+  pendingPairs: PendingPair[];
+  computerName: string;
+  maxFileMb: number;
+  filesDir: string;
+}

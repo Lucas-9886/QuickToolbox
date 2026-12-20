@@ -296,7 +296,7 @@ onBeforeUnmount(() => {
 
     <template v-if="!trimmed">
       <div class="home-scroll">
-        <div v-if="plugins.length" class="cards" :class="`count-${Math.min(plugins.length, 5)}`">
+        <div v-if="plugins.length" class="cards" :class="`count-${Math.min(plugins.length, 6)}`">
           <button
             v-for="(p, i) in plugins"
             :key="p.id"

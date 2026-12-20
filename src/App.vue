@@ -8,7 +8,7 @@ import ScreenshotCountdown from "@/components/ScreenshotCountdown.vue";
 import SettingsModal from "@/components/SettingsModal.vue";
 import { api, errText } from "@/core/api";
 import { toast, toastKind, toastMessage } from "@/core/toast";
-import type { PluginId, Settings } from "@/core/types";
+import type { PluginId, Settings, ShareItem } from "@/core/types";
 import { DEFAULT_FAVORITES, PLUGINS } from "@/plugins/registry";
 import HomeView from "@/views/HomeView.vue";
 import MarketView from "@/views/MarketView.vue";
@@ -45,6 +45,7 @@ const notesTarget = ref<string | null>(null);
 const translatePrefill = ref<string | undefined>(undefined);
 const translateSeq = ref(0);
 let unlisten: UnlistenFn | undefined;
+let unlistenShare: UnlistenFn | undefined;
 
 const visiblePlugins = computed(() => PLUGINS.filter((p) => favorites.value.includes(p.id)));
 /** 当前激活的插件（由注册表驱动动态渲染，新增工具不需要改动本文件） */
@@ -149,11 +150,20 @@ onMounted(async () => {
   unlisten = await listen<string>("navigate", (event) => {
     if (isPluginId(event.payload)) openPlugin(event.payload);
   });
+  // 手机快传到内容时，如果用户正在别的页面，给一个轻提示（快传页自己会刷新列表）
+  unlistenShare = await listen<ShareItem>("quickshare-incoming", (event) => {
+    if (active.value === "quickshare") return;
+    const item = event.payload;
+    const label =
+      item.kind === "link" ? "链接" : item.kind === "text" ? "文字" : item.kind === "image" ? "图片" : "文件";
+    toast(`手机快传：${label}「${item.title || item.fileName}」`, "success");
+  });
   window.addEventListener("keydown", onGlobalKeydown);
 });
 
 onBeforeUnmount(() => {
   unlisten?.();
+  unlistenShare?.();
   window.removeEventListener("keydown", onGlobalKeydown);
 });
 </script>

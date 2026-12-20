@@ -2,7 +2,7 @@
 
 > 目标：做一个**本地优先、AI 原生可扩展的桌面小工具框架**——主框架负责启动器外壳，工具以插件形式接入。
 > 内置 4 个核心插件：剪贴板（置顶到桌面、图片灯箱）、备忘录、翻译（国内免费源优先）、高级截屏（框选标注 / 智能选窗 / 放大镜取色 / 钉桌面）；
-> 以及计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具（通过插件市场按需加入主菜单）。除翻译外全部离线运行。
+> 以及计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具和 1 个局域网互联插件「快传（QuickShare）」（通过插件市场按需加入主菜单）。除翻译外全部无需互联网；快传只在本机局域网内通信。
 
 ## 1. 总览
 
@@ -29,7 +29,8 @@
 │   ├─ notes.rs       命令：notes_list / note_create / note_update / note_delete …      │
 │   ├─ translate.rs   命令：translate / translate_history_list / translate_history_clear│
 │   ├─ screenshot.rs  协议 qtshot:// · GDI 抓屏 · EnumWindows 窗口枚举 · 覆盖层/倒计时 · 动作│
-│   └─ store.rs       Mutex<Store>，data.json 原子写，images/<id>.png                   │
+│   ├─ quickshare/    内嵌 axum 0.8 LAN HTTP（/api/v1）· 一次性二维码/配对码 · 设备令牌哈希 · 流式上传 · 协议 qtfile:// · 18 个命令│
+│   └─ store.rs       Mutex<Store>，data.json 原子写，images/<id>.png，QuickShare/files/<id>.<ext>│
 │                                                                                     │
 └──────────────────────────── IPC：invoke(command) / emit(event) ───────────────────────┘
                                          ▲
@@ -59,6 +60,7 @@
 │  components/SettingsModal.vue  快捷键录制器 / 预设 chips / 启动与性能 / 翻译引擎配置     │
 │  plugins/calculator/eval.ts  算式求值器（递归下降，首页统一搜索共用）                   │
 │  plugins/{timestamp,codec,json,password}  纯前端离线工具（无需后端命令）               │
+│  plugins/quickshare/QuickShareView.vue 快传工作台（配对/设备/发件箱/收件箱/图片灯箱）    │
 │  styles/global.css → base.css → theme-aurora.css → screenshot.css → clipboard-viewer.css│
 └───────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -112,7 +114,25 @@
   "translateHistory": [
     { "id": "…", "source": "hello", "result": "你好", "fromLang": "en", "toLang": "zh-CN",
       "provider": "google", "createdAt": 0 }
-  ]
+  ],
+  "quickshare": {
+    "enabled": false,                     // 开启后下次启动自动恢复 LAN 服务
+    "port": 17890,
+    "devices": [                          // 每设备独立令牌，只保存 SHA-256 哈希
+      { "id": "…", "name": "iPhone", "platform": "ios", "tokenHash": "…", "pairedAt": 0, "lastSeenAt": 0 }
+    ],
+    "inbox": [                            // 手机→电脑，最多 200 条（置顶永不自动清理）
+      { "id": "…", "direction": "in", "kind": "image", "title": "照片.png", "text": "", "url": "",
+        "fileName": "照片.png", "filePath": "D:\\QuickToolbox\\QuickShare\\files\\<id>.png",
+        "mime": "image/png", "size": 12345, "sourceDeviceId": "…", "sourceName": "iPhone",
+        "createdAt": 0, "read": false, "pinned": false }
+    ],
+    "outbox": [                           // 电脑→手机，最多 50 条
+      { "id": "…", "direction": "out", "kind": "link", "title": "…", "text": "…", "url": "https://…",
+        "fileName": "", "filePath": null, "mime": "", "size": 0, "sourceDeviceId": "", "sourceName": "PC",
+        "createdAt": 0, "read": true, "pinned": false }
+    ]
+  }
 }
 ```
 
@@ -120,6 +140,8 @@
 - 写入：`data.json.tmp` → `fs::rename` 原子替换。
 - 图片：剪贴板图片以 PNG 存于 `images/<itemId>.png`；条目被清理/删除时同步删除文件。
 - 前端展示图片通过命令 `get_image_data_url(item_id)` 读取为 `data:image/png;base64,…`，无需开启 asset 协议。
+- 快传文件：默认 `D:\QuickToolbox\QuickShare\files`（存在 `D:\QuickToolbox` 时，避开 C 盘），否则 `%APPDATA%\com.quicktoolbox.desktop\quickshare\files`；可用 `QUICKTOOLBOX_QUICKSHARE_DIR` 覆盖。文件名落盘为 `<itemId>.<ext>`；删除条目、清空已读、清空发件箱与裁剪时同步删除对应文件。
+- 快传图片缩略图/灯箱走自定义协议 `qtfile`（Windows 下 URL 为 `http://qtfile.localhost/<itemId>`）：全局清单只收录 `kind == "image"` 的条目，避免暴露任意本地文件。
 
 ## 4. 命令契约（`invoke`）
 
@@ -167,6 +189,40 @@
 | `translate_history_list` | – | `TranslateHistoryItem[]` | 最多 30 条 |
 | `translate_history_clear` | – | – | 清空历史 |
 
+### 快传（`quickshare/`）
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `quickshare_status` | – | `ShareStatus` | 运行状态、端口、局域网地址、配对链接 `pairUrl`、配对码与过期时间、二维码 SVG、未读数、待确认配对、保存目录等 |
+| `quickshare_set_enabled` | `enabled: boolean` | `ShareStatus` | 开启（绑定端口并启动 axum 服务，持久化 `enabled=true`）/ 停止（关闭监听并持久化 `false`） |
+| `quickshare_pair_decision` | `requestId, approve` | `ShareStatus` | 允许（生成设备令牌并只存哈希）/ 拒绝待确认请求 |
+| `quickshare_inbox` / `quickshare_outbox` / `quickshare_devices` | – | 列表 | 收件箱、发件箱、已配对设备 |
+| `quickshare_mark_read` | `id?: string \| null` | – | 单条或全部已读 |
+| `quickshare_toggle_pin` | `id` | `boolean` | 置顶 / 取消置顶 |
+| `quickshare_delete_item` / `quickshare_clear_inbox` / `quickshare_clear_outbox` | `id` / – / – | – / `number` / `number` | 删除条目、清空已读（保留置顶）、清空发件箱，并删除磁盘文件 |
+| `quickshare_remove_device` | `deviceId` | – | 移除设备（其令牌立即失效） |
+| `quickshare_copy_item` / `quickshare_open_item` / `quickshare_save_as` | `id` | – / – / `string \| null` | 复制（链接/文字走系统剪贴板并进入历史；图片写剪贴板并写入剪贴板历史）/ 打开链接或文件 / 另存文件对话框 |
+| `quickshare_save_to_note` | `id` | `string` | 将条目内容存入备忘录，返回新笔记 id |
+| `quickshare_send_text` / `quickshare_send_files_dialog` | `text, title?` / – | `ShareItem` / `number` | 电脑 → 手机：文本/链接入发件箱；选择文件复制到快传目录并入发件箱 |
+| `quickshare_open_dir` | – | – | 打开快传文件保存目录 |
+
+**内嵌 HTTP API（`/api/v1`，axum 0.8，`server.rs`）**
+
+| 路由 | 鉴权 | 说明 |
+| --- | --- | --- |
+| `GET /`、`/app`、`/manifest.webmanifest` | 否 | 内嵌单文件手机网页与 PWA manifest |
+| `POST /pair` | 否（限流） | `mode:"qr"` + 一次性令牌直接配对 → 200 `{token, deviceId, deviceName, serverName}`；`mode:"code"` + 6 位码 → 202 `{requestId}` 等待电脑确认 |
+| `GET /pair/status?requestId=` | 否 | 手机轮询：`pending` / `approved`（含 token）/ `denied` / `expired` |
+| `GET /ping` | Bearer | 校验设备令牌与读取服务器名 |
+| `POST /items` | Bearer | JSON 发送链接/文字；256 KB 上限、60 秒去重、链接仅允许 http/https |
+| `POST /files?name=&kind=` | Bearer | 原始二进制流式上传（逐帧写 `<id>.part` 后重命名），超过 50 MB 立即 413 并清理临时文件；文件名清洗；自动识别图片 |
+| `GET /outbox` | Bearer | 发件箱脱敏列表（不含 `filePath`） |
+| `GET /file/{id}` | Bearer 或 `?token=` | 下载发件箱文件；`inline=1` 且条目为图片时 `inline` + 实际 MIME，否则一律 `attachment` + `application/octet-stream` |
+
+- 配对状态保存在内存 `Service`（`Mutex<Inner>`）：二维码令牌（120s、一次性）、6 位配对码（120s 轮换）、待确认请求（最多 5 个并发，180s 过期）、失败尝试时间戳（60s 窗口 8 次）。服务停止/重启时清空配对凭据与失败计数，但保留已配对设备。
+- 令牌：`rand` 生成 64 位十六进制随机串，仅配对成功时返回给手机；电脑端只存 `sha256_hex(token)`，鉴权用常量时间比较；文件下载时的 `?token=` 仅为兼容手机 `<img>` / 下载链接（不开放 CORS）。
+- 事件：`quickshare-changed`（配对/设备/收发件箱/服务状态变化）与 `quickshare-incoming`（新收件，载荷为 `ShareItem`）；主窗口不可见时 `notify_incoming` 调用 `crate::navigate(app, "quickshare")` 自动呼出。
+
 ### 截屏（`screenshot.rs`）
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -187,7 +243,9 @@
 | 事件 | 载荷 | 监听方 | 含义 |
 | --- | --- | --- | --- |
 | `clipboard-changed` | – | `ClipboardView` | 剪贴板历史有新增/删除/清空，重新拉取列表（250ms 防抖） |
-| `navigate` | `"clipboard" \| "notes" \| "translator" \| "market"` | `App.vue` | 托盘菜单要求跳转到指定插件 / 插件市场 |
+| `quickshare-changed` | – | `QuickShareView` | 快传配对、设备、收件箱、发件箱或服务状态变化，刷新状态与列表 |
+| `quickshare-incoming` | `ShareItem` | `App.vue` | 收到手机快传内容；用户在其他页面时弹出全局 Toast |
+| `navigate` | `"clipboard" \| "notes" \| "translator" \| "market" \| "quickshare"` 等插件 id | `App.vue` | 托盘菜单 / 快传自动呼出要求跳转到指定插件 / 插件市场 |
 
 ## 6. 关键设计决策
 
@@ -211,10 +269,11 @@
 17. **图片查看器引擎（v0.5.0）**：`src/core/imageViewer.ts` 被灯箱与置顶图片窗共用。zoom 语义为 CSS 比例（1 = 图片 1px 对应 1 CSS px，`fit = min(舞台/图片, 1)` 小图不放大）；`target / cur` 双状态 + rAF 指数平滑（`TAU=42ms`）；缩放锚点公式 `u=(q-target)/s0 → target'=q-u*s1`（q 为相对舞台中心坐标），因此滚轮/按钮/双指捏合都保持指针下像素不动；平移范围按 `±max(0,(图片*zoom-舞台)/2)` 约束，小轴居中、大轴拖到边缘；拖动 1:1 直出并记录速度做 150ms 衰减惯性；`ResizeObserver` 在适应态跟随窗口重算 fit，非适应态仅 clamp；切换图片/尺寸变化通过 `watch(sizeRef)` 重置到适应。灯箱与置顶窗仅负责 DOM 事件绑定与工具栏；置顶窗在 `!canPan` 时把单指拖动转为 `startDragging()` 移动窗口，在 `canPan` 时交给引擎平移，窗口尺寸变化仍由 `Resized` 事件按逻辑像素持久化。
 18. **剪贴板列表键盘优先（v0.5.0）**：`ClipboardView.vue` 在 window 上注册 capture 级弹层键盘处理（灯箱/文本预览，优先于 App.vue 的 Esc 返回首页）与普通级列表快捷键；列表加载时收藏优先排序（`pinned desc, createdAt desc`），标签页计数来自一次额外的全量 `clipboard_list(null, "all")`；图片尺寸由 `imageDataUrl` 解码后缓存到 `imgMeta`；鼠标点击侧栏/标签按钮后，方向键移动选中会主动 blur 非搜索框元素，避免 `button` 吞掉空格/回车。全文预览仅存内存 `textPeek`，不新增后端命令。
 19. **单注册表插件框架（开源版整理）**：`plugins/registry.ts` 一处同时持有元数据、`view` 组件与 `stat` 回调，`ToolPluginId` / `RegisteredPlugin` 由 `PLUGINS` 自动推导；`App.vue` 只保留 HomeView / MarketView 两个框架分支，其余插件用 `<component :is="activePlugin.view" :key="viewKey" v-bind="activeProps">` 动态渲染（`activeProps` 仅向 clipboard / notes / translator 传递可选打开上下文，`viewKey` 在翻译预填时递增以重建视图）。首页徽标统一走 `pluginStat()`，复制与日期工具抽到 `core/actions.ts` / `core/utils.ts`，全局样式按层叠顺序拆为 `base → theme-aurora → screenshot → clipboard-viewer`，主框架不再感知任何具体工具的视图或统计逻辑。
+20. **局域网快传（v0.6.0）**：采用「内嵌 HTTP 服务 + 手机免安装单页网页」而不是让手机安装 App 或经过云端：后端在 Tauri 的 tokio 运行时内用 `axum::serve(...).with_graceful_shutdown` 启动，和桌面应用共享同一份 `Store`（`AppState.quickshare: Service` 管理运行状态/配对凭据/待确认请求），因此收件即落盘并广播事件，无需额外进程或端口转发。手机端是 `include_str!` 进二进制的单文件 `mobile.html`，零外部资源、纯原生 JS 与同样本源的 `/api/v1` 通信（不开放 CORS）。配对安全模型：二维码令牌一次性（120s）+ 6 位配对码需电脑端确认，每设备 64 位随机令牌仅在配对成功时返回给手机、电脑只存 SHA-256 哈希并用常量时间比较；失败尝试 60 秒窗口内限 8 次。上传走 axum `Request::into_body()` 逐帧写盘，边收边校验 50 MB 上限，`.part` 完成后重命名，避免内存峰值与大文件阻塞。图片预览走独立 `qtfile` 自定义协议，只暴露图片条目。默认文件目录优先 `D:\QuickToolbox\QuickShare`（与截屏保存目录同一策略，避免占满 C 盘），可用环境变量覆盖。
 
 ## 7. 插件机制：如何新增一个插件
 
-当前插件为**单注册表驱动 + 本地插件市场收藏**（视图组件与元数据一起登记在 `PLUGINS`，编译进同一个小体积前端包，本地即用、零加载开销；市场不联网，爱心收藏写入 `settings.favoritePlugins`，首页与侧栏只展示收藏项，未收藏的留在市场随时可加回）。共 9 个内置插件（core 4：剪贴板 / 备忘录 / 翻译 / 截屏；tool 5：计算器 / 时间戳 / 编解码 / JSON / 密码），`DEFAULT_FAVORITES = ["clipboard","notes","translator","screenshot"]`；`ToolPluginId` 与 `RegisteredPlugin` 均由 `PLUGINS` 自动推导。
+当前插件为**单注册表驱动 + 本地插件市场收藏**（视图组件与元数据一起登记在 `PLUGINS`，编译进同一个小体积前端包，本地即用、零加载开销；市场不联网，爱心收藏写入 `settings.favoritePlugins`，首页与侧栏只展示收藏项，未收藏的留在市场随时可加回）。共 10 个内置插件（core 4：剪贴板 / 备忘录 / 翻译 / 截屏；tool 5：计算器 / 时间戳 / 编解码 / JSON / 密码；network 1：快传），`PluginGroup = "core" | "tool" | "network"`，`DEFAULT_FAVORITES = ["clipboard","notes","translator","screenshot"]`；`ToolPluginId` 与 `RegisteredPlugin` 均由 `PLUGINS` 自动推导。
 
 **纯前端插件的接入只有两步：**
 
@@ -235,8 +294,8 @@
 ## 8. 质量保障
 
 - `npm run typecheck`：`vue-tsc --noEmit`，`strict` + `noUnusedLocals` + `noUnusedParameters`
-- `cargo test`（`src-tauri`）：12 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析）
-- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到默认目录、延时倒计时与 Esc 取消）；**v0.5.0 剪贴板体验**（列表 ↑↓/空格/Enter/Ctrl+1~9/Ctrl+D/Delete/Ctrl+F、文本全文预览、灯箱滚轮指针锚点缩放 89%→168%、拖动边界平移、适应↔1:1、多图切换、置顶图片窗滚轮 41%→77%、放大拖动平移、适应态拖动整窗、8 向把手 746×535→626×445 后自动重适应 32%、重启恢复、双击切换）
+- `cargo test`（`src-tauri`）：17 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析），`quickshare::tests` 5 个（文件名清洗与路径穿越、MIME/图片识别、链接/文字分类与 URL 校验、列表裁剪保留置顶并回收孤儿文件、令牌随机性与常量时间比较）
+- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到默认目录、延时倒计时与 Esc 取消）；**v0.5.0 剪贴板体验**（列表 ↑↓/空格/Enter/Ctrl+1~9/Ctrl+D/Delete/Ctrl+F、文本全文预览、灯箱滚轮指针锚点缩放 89%→168%、拖动边界平移、适应↔1:1、多图切换、置顶图片窗滚轮 41%→77%、放大拖动平移、适应态拖动整窗、8 向把手 746×535→626×445 后自动重适应 32%、重启恢复、双击切换）；**v0.6.0 快传全链路**（PC 端 WebView2 远程调试 + HTTP 安全/上传/下载 + 无头 Chromium 模拟手机 + 一次性配对链接 + 重启自动恢复，详见 `CHANGELOG.md` 0.6.0）
 - 截屏相关临时文件：`%TEMP%\quicktoolbox-shot\<token>\mon<idx>.png`（会话结束/取消时删除对应 token 目录；进程异常退出可能遗留，可整体清理 `%TEMP%\quicktoolbox-shot`）；测试脚本与截图均为临时产物，提交前清理。
 - 前端无任何第三方 UI / 图标 / 状态库依赖（运行时仅 `vue` + `@tauri-apps/api`）
 - Rust 侧 release 构建开启 `lto`、`codegen-units=1`、`opt-level="s"`、`strip`，减小产物体积

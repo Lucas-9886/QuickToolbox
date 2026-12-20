@@ -4,7 +4,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-[![Version](https://img.shields.io/badge/version-0.5.0-6c8cff)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.0-6c8cff)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6)](#)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB)](https://tauri.app)
 [![Vue](https://img.shields.io/badge/Vue-3.x-42b883)](https://vuejs.org)
@@ -15,14 +15,14 @@ English | [简体中文](README.zh-CN.md)
 
 QuickToolbox is **a framework first, a toolbox second**. The host shell handles everything a desktop launcher needs—a summon hotkey, tray, low-memory lifecycle, unified search, settings, plugin market, and the Aurora Glass design system—while each tool is an isolated plugin behind a single registry manifest.
 
-Nine built-in tools ship out of the box as a starter kit and reference implementations. Adding your own tool takes **one Vue view + one registry entry**; you can hand the requirement to an AI coding agent and have it wired into the project directly.
+Ten built-in tools ship out of the box as a starter kit and reference implementations. Adding your own tool takes **one Vue view + one registry entry**; you can hand the requirement to an AI coding agent and have it wired into the project directly.
 
 ## Why QuickToolbox
 
 - **Framework-first plugin architecture** — a single `PLUGINS` registry drives sidebar entries, home cards, the plugin market, live stat badges and dynamic view rendering. Pure frontend tools need **zero Rust**; backend tools add a Rust module and a typed `api.ts` wrapper.
 - **AI-ready extension workflow** — a clear plugin contract plus a copy-paste prompt template in [docs/ADD_PLUGIN.md](docs/ADD_PLUGIN.md) let Claude Code, Codex, Cursor, Copilot or any local AI agent add a tool safely.
-- **Local-first and private** — clipboard history, notes, translation history and settings live in a local `data.json`. No account, no telemetry; every built-in tool except translation works fully offline.
-- **Small and fast** — Tauri 2 + system WebView2, ~2 MB installer. The main window is created on demand and released about 3 seconds after hiding, keeping idle memory around 15–30 MB.
+- **Local-first and private** — clipboard history, notes, translation history and settings live in a local `data.json`. No account, no telemetry; every built-in tool except translation works fully offline. QuickShare (LAN transfer) only talks to devices on your own network and never uses the internet.
+- **Small and fast** — Tauri 2 + system WebView2, ~2.4 MB installer (~6.2 MB portable exe). The main window is created on demand and released about 3 seconds after hiding, keeping idle memory around 15–30 MB.
 - **Keyboard-first and non-intrusive** — double-tap `Ctrl` to summon by default (no global hotkey conflict with uTools or other launchers); every list supports arrow keys, Enter and shortcuts; a full keyboard workflow is available for clipboard, image viewer and screenshot editing.
 - **Aurora Glass design system** — layered glass cards, aurora gradients, subtle noise texture and consistent design tokens shared by the shell and every plugin.
 
@@ -34,6 +34,7 @@ Nine built-in tools ship out of the box as a starter kit and reference implement
 | **Clipboard** | Core | Records text/image history; keyboard-first: `↑/↓` select, `Enter` copy, `Space` preview, `Ctrl+1…9` quick copy, `Ctrl+D` favorite, `Del` delete, `Ctrl+F` search; tab counts, favorites pinned first, real image dimensions; image lightbox with pointer-anchored zoom, bounded pan + inertia, fit ↔ 1:1, multi-image navigation; pin as a frameless desktop note; pinned image window supports zoom/pan/drag-window/resize handles and restores position & size |
 | **Notes** | Core | Create / edit / delete / pin; 450 ms debounced autosave; local search; persisted locally |
 | **Translator** | Core | Auto zh ⇄ en direction; China-friendly free sources first: Caiyun → Google → MyMemory fallback; optional Baidu Translate (free quota), DeepL, OpenAI-compatible LLM (built-in presets for Zhipu GLM-4-Flash / SiliconFlow Qwen / DeepSeek / Ollama); history and one-click copy |
+| **QuickShare** | Network | LAN transfer between phone and PC with **no app install on the phone**: embedded HTTP server + responsive web page; pair by QR (one-time token, 120 s) or 6-digit code confirmed on the PC; send links/text/images/files from phone → PC, and text/links/files from PC → phone; streamed raw uploads up to 50 MB with progress; desktop inbox with filters, image lightbox, copy to clipboard history, save to Notes, save-as, pin and cleanup; per-device tokens stored as SHA-256 hashes, 8 failed pairings/min rate limit, filename sanitization |
 | **Calculator** | Tool | `+ − × ÷ ^ ( ) %`, `pi`/`e`, `sqrt sin cos tan ln log abs round`, implicit multiplication; instant results; works directly in the home search box |
 | **Timestamp** | Tool | Unix seconds / milliseconds ↔ local time, with UTC, ISO 8601, weekday and one-click copy |
 | **Codec** | Tool | Base64 (UTF-8 safe, URL-safe and missing padding supported) and URL encode/decode, with reverse-swap |
@@ -43,6 +44,10 @@ Nine built-in tools ship out of the box as a starter kit and reference implement
 **Shell capabilities:** double-tap `Ctrl` / custom hotkey summon, tray menu, hide on blur, launch at login, low-memory mode, unified search (clipboard / notes, live math, timestamp preview, translate, new note), and the plugin market (click the heart to add/remove tools from the main menu; home cards and sidebar stay in sync).
 
 ## Screenshots
+
+| QuickShare workbench | Phone web app (no install) |
+| --- | --- |
+| ![](docs/screenshots/quickshare.png) | ![](docs/screenshots/quickshare-mobile.png) |
 
 | Clipboard (keyboard-first) | Image lightbox | Pinned image window |
 | --- | --- | --- |
@@ -177,9 +182,21 @@ Build outputs:
 | Image lightbox | Click a thumbnail or press `Space`; mouse wheel / pinch zooms around the pointer; drag to pan when zoomed; `Fit` ↔ `1:1` (double-click, `0`/`1`/`+`/`-`); `←/→` or side buttons switch images; `Ctrl+C` copy, `Ctrl+P` pin, `Esc`/`Space`/click outside closes |
 | Pinned image window | Wheel zoom around pointer; drag to pan when zoomed; at Fit, drag the image to move the whole window; 8 edge/corner handles resize the window (bottom-right grip); double-click toggles Fit ↔ 1:1; `+/-/0/1` zoom; drag title bar to move; pin toggles always-on-top; copy; position and size are remembered |
 | Screenshot | Global `Ctrl+Alt+A` (recordable or disable in Settings) or tray / workbench entry. Hover a window to highlight it, click to capture whole window; drag for region; move pointer for magnifier HEX & coordinates; annotation tools `V R E A P H M T N`; `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo; `Enter` copy, `Ctrl+S` save PNG, `Ctrl+P` pin to desktop; `Esc` / right-click cancels; workbench also offers full screen and 3/5 s delay |
-| Data location | Shown at the bottom of Settings (Windows: `%APPDATA%\com.quicktoolbox.desktop\` with `data.json` and `images/`) |
+| QuickShare | Plugin Market → heart on **快传** → open it → **开启局域网快传**. Phone on the same Wi-Fi scans the QR (or opens the shown URL / copied invite link and enters the 6-digit code, then click **允许** on the PC) |
+| Data location | Shown at the bottom of Settings (Windows: `%APPDATA%\com.quicktoolbox.desktop\` with `data.json` and `images/`). QuickShare files default to `D:\QuickToolbox\QuickShare\files` when `D:\QuickToolbox` exists, otherwise `%APPDATA%\com.quicktoolbox.desktop\quickshare\files`; override with `QUICKTOOLBOX_QUICKSHARE_DIR` |
 
-Screenshots are saved by default to `Pictures\QuickToolbox\Screenshots` as `QuickShot_YYYYMMDD_HHMMSS.png`. On Windows, if the portable directory `D:\QuickToolbox` exists, its `Screenshots` subfolder is preferred; you can also override the location with the `QUICKTOOLBOX_SCREENSHOT_DIR` environment variable or pick another folder in the save dialog.
+Screenshots are saved by default to `Pictures\QuickToolbox\Screenshots` as `QuickShot_YYYYMMDD_HHMMSS.png`. On Windows, if the portable directory `D:\QuickToolbox` exists, its `Screenshots` subfolder is preferred; you can also override the location with `QUICKTOOLBOX_SCREENSHOT_DIR` environment variable or pick another folder in the save dialog.
+
+### QuickShare (LAN transfer, phone ↔ PC)
+
+QuickShare is built for the “I found a great link or photo on my phone and want it on my PC right now” workflow—without installing an app on the phone and without sending data through any cloud service.
+
+1. **Turn it on** — add **快传** to the main menu from the Plugin Market, open it and click **开启局域网快传**. The backend binds `0.0.0.0` on the first free port starting at `17890` and prefers physical Wi-Fi/Ethernet private IPv4 addresses. On the first run, allow QuickToolbox on **Private networks** in the Windows Firewall prompt.
+2. **Pair once** — scan the QR code with the phone camera (one-time token, valid 120 s), or open `http://<PC-IP>:<port>` in the phone browser and type the 6-digit pairing code, then confirm **允许** on the PC. **复制配对链接** copies the one-time invite for sending through any chat app. Every paired device gets its own random 64-hex token; the PC stores only its SHA-256 hash. Remove a device at any time to revoke its token immediately.
+3. **Phone → PC** — the embedded mobile page is a single self-contained responsive web page: paste a link or text (title optional), or pick multiple photos/files (uploaded sequentially with progress, 50 MB per file). Links are detected automatically, the 60-second duplicate is collapsed, and incoming content appears instantly on the PC with a toast / auto-open.
+4. **Use it on the PC** — the inbox supports filters (all / link / text / image / file), unread state, mark-all-read, pin and “clear read” (pinned items are kept). Click a link/text row to copy it (it also enters clipboard history); click an image to open the built-in lightbox (wheel zoom around the pointer, drag to pan when zoomed, double-click 100% / 200%, `+`/`-`/`0`, `Esc` to close); files can be opened, saved as, or saved to Notes.
+5. **PC → phone** — type text or paste a link in **发送到手机**, or use **选择文件**. The phone sees it in the **电脑发来** tab (refreshes about every 2.5 s): links open in the phone browser, text can be copied, images preview inline, files download with one tap. Clearing the outbox also removes its files from disk.
+6. **Good to know** — pairing is remembered in the phone browser’s `localStorage` for that origin, so you can add the page to your Home Screen and keep using it; if the PC’s IP/port changes or the device is removed, pair again. Limits: 50 MB per file, 256 KB text, inbox 200 items, outbox 50 items. Phone and PC must be on the same LAN; nothing is uploaded to the internet. For automation, the device token issued to the phone can call the JSON API (`POST /api/v1/items`, `POST /api/v1/files?name=…`, `GET /api/v1/outbox`, `GET /api/v1/file/{id}`) with `Authorization: Bearer <token>`.
 
 ## Architecture & Project Layout
 
@@ -205,6 +222,7 @@ QuickToolbox
 │  │  ├─ registry.ts         single plugin manifest (metadata + view + stat); derives ToolPluginId
 │  │  ├─ clipboard/          clipboard history, full-text preview, image lightbox
 │  │  ├─ screenshot/         screenshot workbench
+│  │  ├─ quickshare/         QuickShareView.vue (LAN transfer workbench)
 │  │  ├─ notes/ · translator/
 │  │  ├─ calculator/         eval.ts expression evaluator (shared with home search)
 │  │  └─ timestamp/ · codec/ · json/ · password/
@@ -222,6 +240,10 @@ QuickToolbox
       ├─ store.rs            data models, atomic JSON persistence, unit tests
       ├─ clipboard.rs        clipboard watcher, history commands, pinned windows
       ├─ screenshot.rs       native capture, window enumeration, qtshot protocol, overlay, save/pin
+      ├─ quickshare/
+      │  ├─ mod.rs           pairing service, Tauri commands, storage helpers, qtfile protocol
+      │  ├─ server.rs        embedded axum 0.8 LAN HTTP API + streaming uploads + downloads
+      │  └─ mobile.html      self-contained responsive mobile web app (embedded in the binary)
       ├─ notes.rs            notes CRUD
       └─ translate.rs        multi-provider translation, language detection, history, unit tests
 ```
@@ -230,23 +252,25 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full design (window
 
 ## Privacy & Local-first
 
-- **Works offline:** clipboard, notes, screenshot, calculator, timestamp, codec, JSON and password tools are fully offline.
-- **Translation is the only external request:** only when you click Translate is the input text sent to the provider you selected (Caiyun / Google / MyMemory / Baidu / DeepL / custom OpenAI-compatible endpoint). API keys stay in local `data.json`.
+- **Works offline:** clipboard, notes, screenshot, calculator, timestamp, codec, JSON, password and QuickShare tools work without internet access. QuickShare only listens on the local network while you turn it on.
+- **Translation is the only external internet request:** only when you click Translate is the input text sent to the provider you selected (Caiyun / Google / MyMemory / Baidu / DeepL / custom OpenAI-compatible endpoint). API keys stay in local `data.json`.
 - **No account, no telemetry, no update beacons:** the project collects no usage data.
-- **Portable data:** everything lives in `%APPDATA%\com.quicktoolbox.desktop\` (`data.json` + `images/`). Back up or delete that folder to migrate or reset.
+- **QuickShare stays on your LAN:** the embedded HTTP server binds `0.0.0.0` on a private port so phones on the same Wi-Fi can reach it; nothing is uploaded to the internet and no third-party server is involved. All API routes except pairing require a per-device token (`Authorization: Bearer …`), QR invites are single-use and expire in 120 seconds, filenames are sanitized, and local file paths are never returned over HTTP.
+- **Portable data:** everything lives in `%APPDATA%\com.quicktoolbox.desktop\` (`data.json` + `images/`). QuickShare files live under `D:\QuickToolbox\QuickShare\files` when that workspace folder exists, otherwise under the app data directory. Back up or delete those folders to migrate or reset.
 
 ## Quality
 
 - `.\scripts\check.ps1`: `vue-tsc --noEmit` → `vite build` → `cargo test --lib`; fails immediately if any step fails.
 - TypeScript `strict`, `noUnusedLocals` and `noUnusedParameters` enabled.
-- 12 Rust unit tests: atomic store round-trip, clipboard dedupe & trimming, default favorites, translation history, Caiyun/Baidu parsing & signing, language detection, corrupted-file fallback, and more.
+- 17 Rust unit tests: atomic store round-trip, clipboard dedupe & trimming, default favorites, translation history, Caiyun/Baidu parsing & signing, language detection, corrupted-file fallback, QuickShare filename sanitization / MIME detection / link classification / list trimming / token hashing, and more.
+- QuickShare v0.6.0 was verified end-to-end with a Windows PC build plus headless Chromium acting as the phone: QR-token auto pairing, manual code pairing with PC approval, link/text send & dedupe, multi-megabyte streamed uploads, outbox inline images & downloads, image lightbox zoom, clipboard-history integration, Notes export, device revocation, outbox cleanup, pairing rate limiting, 50 MB limit, path traversal rejection, and LAN-server auto-restart on app relaunch.
 - Data writes use temp-file + atomic rename; a corrupted `data.json` falls back to defaults instead of crashing.
 - Verified on a real Windows machine at 3840×2160 with 200% scaling across the full regression checklist in `CHANGELOG.md`.
 
 ## Roadmap & Changelog
 
-- **v0.5.0 (current):** clipboard experience leap—pointer-anchored image zoom engine, reworked lightbox and pinned image window, keyboard-first list, full-text preview.
-- **v0.6.0:** dynamic plugin ecosystem, data backup/migration, more built-in utilities—see [docs/ROADMAP.md](docs/ROADMAP.md).
+- **v0.6.0 (current):** QuickShare — LAN phone ↔ PC transfer with an embedded HTTP server, phone-free-install web app, one-time QR invites, 6-digit code pairing, streamed 50 MB uploads, desktop inbox with image lightbox and Notes/clipboard integration, and PC → phone outbox.
+- **v0.7.0:** dynamic plugin ecosystem, data backup/migration, more built-in utilities—see [docs/ROADMAP.md](docs/ROADMAP.md).
 - Historical changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
@@ -255,7 +279,7 @@ Issues and PRs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; new t
 
 ## Acknowledgements
 
-Inspired by uTools, Ditto, CopyQ and EcoPaste. This project is not affiliated with them. Built with [Tauri](https://tauri.app), [Vue](https://vuejs.org) and [Vite](https://vite.dev).
+Inspired by uTools, Ditto, CopyQ and EcoPaste; QuickShare's LAN-sharing flow was informed by LocalSend and Snapdrop/PairDrop. This project is not affiliated with them. Built with [Tauri](https://tauri.app), [Vue](https://vuejs.org) and [Vite](https://vite.dev).
 
 ## License
 

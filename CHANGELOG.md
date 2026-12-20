@@ -2,6 +2,60 @@
 
 本文件记录 QuickToolbox 每个版本的变更。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)：`主版本.次版本.修订号`。
 
+## [0.6.0] - 2026-12-20
+
+「局域网快传」版本：新增 **快传（QuickShare）** 插件，让手机（iPhone / Android）与电脑在同一 Wi-Fi 下免安装、不经过云端地互传链接、文字、图片与文件；同时保持 QuickToolbox 轻量与框架化，新增 `network` 插件分组。
+
+### 新增 · 快传（QuickShare）
+
+- **内嵌局域网 HTTP 服务（`src-tauri/src/quickshare/`）**
+  - 进程内嵌 `axum 0.8` HTTP 服务，默认端口 `17890`，被占用时自动顺延最多 10 个端口；仅在用户开启时监听 `0.0.0.0`
+  - 使用 `if-addrs` 枚举网卡，仅展示私有 IPv4；按 Wi-Fi / 以太网等名称加分、对 VMware / VirtualBox / Hyper-V / Tailscale / ZeroTier / Clash / WireGuard 等虚拟网卡降权，存在物理网卡时隐藏虚拟地址（避免误导）
+  - 设置 `enabled=true` 后，下次启动自动恢复服务；停止服务即关闭监听并持久化状态
+- **两种配对方式 + 每设备独立令牌**
+  - **二维码一次性配对**：QR 内容为 `http://<主IP>:<端口>/#pair=<64位随机令牌>`，120 秒有效且用后即失效；手机扫到后调用 `/api/v1/pair` 直接完成配对，并把地址栏中的令牌移除
+  - **6 位配对码**：120 秒轮换；手机提交后在电脑端出现「新设备请求配对」横幅，点击「允许 / 拒绝」后手机轮询 `/api/v1/pair/status` 获取令牌
+  - 新增「复制配对链接」入口：把带一次性令牌的链接通过任意聊天工具发给手机，打开即可自动配对
+  - 每台设备获得独立随机 64 位十六进制令牌；电脑只保存 `SHA-256` 哈希；可在设备列表移除，旧令牌立即失效
+  - 配对失败限流：每分钟最多 8 次失败，第 9 次返回 `429 TOO_MANY_ATTEMPTS`
+- **手机端单文件网页（`mobile.html`，编译进二进制，无外部资源）**
+  - Aurora Glass 风格响应式页面，支持 iPhone 安全区、添加到主屏幕（manifest + `mobile-web-app-capable`）
+  - 发送链接 / 文字（自动识别 URL、可选标题），`Ctrl+Enter` 快速发送；60 秒内重复内容自动去重
+  - 选择多张图片或任意文件：`XMLHttpRequest` 原始二进制流式上传、逐文件进度条、顺序队列、单文件 50 MB 上限（客户端与服务端双重校验）
+  - 「电脑发来」标签约 2.5 秒轮询：链接一键打开、文字复制、图片内联预览（`inline=1`）、文件一键下载
+  - 配对会话保存在同源 `localStorage`，刷新/重新打开自动恢复；401 时自动回到配对页
+- **电脑端快传工作台（`src/plugins/quickshare/QuickShareView.vue`）**
+  - 未开启时展示引导空状态（三步说明、安全说明、Windows 防火墙提示）；运行中顶部显示状态与可复制的访问地址
+  - 左侧：二维码与 120 秒倒计时进度条、6 位配对码（点击复制）、访问地址、配对链接、其他网卡、已配对设备列表、文件保存目录；右侧上方：发送到手机（文字/链接、选择文件、发件箱列表与清空）；右侧下方：收件箱
+  - 收件箱：实时刷新（监听 `quickshare-changed` / `quickshare-incoming`）、全部/链接/文字/图片/文件 筛选与计数、未读标记、全部已读、清空已读（保留置顶）、置顶、删除
+  - 条目操作：点击链接/文字复制（同时写入剪贴板历史）、点击链接可在浏览器打开、点击图片进入内置灯箱（滚轮缩放、放大后拖动平移、双击 100% / 200%、`+`/`-`/`0`、`Esc`）、文件打开、另存为、保存到备忘录
+  - 新增自定义协议 `qtfile`（`http://qtfile.localhost/<itemId>`）只向界面暴露图片条目，不暴露任意路径
+  - 主窗口隐藏时收到手机内容会自动呼出快传页；正在其他页面时显示「手机快传」全局 Toast
+- **存储与数据模型（`store.rs`）**
+  - 新增 `ShareDevice`、`ShareItem`、`QuickshareData`，`DataFile.quickshare` 带 `#[serde(default)]` 兼容旧 `data.json`
+  - 文件默认保存到 `D:\QuickToolbox\QuickShare\files`（存在 `D:\QuickToolbox` 时，避开 C 盘），否则回退应用数据目录；支持环境变量 `QUICKTOOLBOX_QUICKSHARE_DIR`
+  - 限制：单文件 50 MB、文本 256 KB、收件箱 200 条、发件箱 50 条；文本/链接 60 秒去重；置顶条目不自动清理
+- **HTTP API（`/api/v1`）**
+  - `POST /pair`、`GET /pair/status`、`GET /ping`、`POST /items`、`POST /files?name=&kind=`（原始二进制流式上传，超过 50 MB 立即中止并清理 `.part`）、`GET /outbox`、`GET /file/{id}`（支持 Bearer 或 `?token=`，`inline=1` 内联图片）
+  - 安全：除配对接口外全部需设备令牌；文件名清洗防路径穿越；`/outbox` 与上传响应使用脱敏 DTO，不返回本地路径；下载默认 `Content-Disposition: attachment` 与 `application/octet-stream`，`X-Content-Type-Options: nosniff`、`Cache-Control: no-store`、`X-Frame-Options: DENY`
+- **框架扩展**
+  - 插件注册表新增 `PluginGroup = "core" | "tool" | "network"`，`GROUP_ORDER` / `GROUP_META` 新增「局域网互联」分组；新增 `send` / `folder` / `file` 图标
+  - 首页收藏卡片支持 6 个及以上：新增 `.cards.count-6` 三列两行布局，避免第 6 张卡片落单
+
+### 测试与验证
+
+- `.\scripts\check.ps1` 通过：`vue-tsc --noEmit` 0 错误、Vite 构建成功、`cargo test --lib` 17/17 通过（新增快传文件名清洗、MIME/图片识别、链接与文字分类、列表裁剪保留置顶、令牌随机性与常量时间比较 5 个单测）
+- **PC + HTTP 端到端自动化**：通过 WebView2 远程调试驱动真实界面并直连 HTTP 服务，覆盖插件市场收藏快传、开启服务、二维码 SVG、未鉴权 401、错误配对码/无效二维码、配对码待确认 + 允许、设备令牌仅存哈希、链接/文字接收与 60 秒去重、256 KB 文本限制、非法链接字段、1.5 MB 与空文件流式上传、非法文件名清洗、50 MB 拒绝（413）、发件箱与文件下载（Bearer / `?token=` / `inline=1` / 附件默认头 / 路径穿越 404）、收件箱实时刷新、`qtfile` 缩略图、图片灯箱滚轮缩放与 Esc、复制进剪贴板历史、置顶、存备忘录、筛选、全部已读、清空已读保留置顶并删除磁盘文件、电脑发送到手机与发件箱置顶插入
+- **手机网页端到端自动化（无头 Chromium 模拟 390×844 手机）**：配对页、配对码 + 电脑确认、localStorage 保存与刷新恢复、发送链接/带标题链接、`DOM.setFileInputFiles` 选择图片与文件并上传（电脑端缩略图加载）、手机端「电脑发来」查看、图片内联预览、下载链接携带 token、全程无 JS 报错
+- **最终阶段自动化**：一次性配对链接自动配对、令牌用后重放 401 与过期提示、停止/重新开启服务（旧令牌与设备保留）、移除设备旧令牌立即 401、清空发件箱删文件且不误删收件箱文件、第 9 次配对失败触发 429；另外验证开启状态在应用重启后自动恢复 HTTP 服务
+- **说明**：自动化使用无头 Chromium 模拟手机浏览器；真实 iPhone / Android 真机扫码与系统「添加到主屏幕」仍建议用户按 `README.md` 步骤在本地 Wi-Fi 下体验验收
+
+### 文档与发布
+
+- `README.md`（英文默认）与 `README.zh-CN.md` 新增快传能力表、截图、使用步骤、HTTP API 与安全/存储说明；插件数量由 9 更新为 10，版本徽章升级 `0.6.0`
+- 更新脱敏截图：新增 `docs/screenshots/quickshare.png`（演示 IP `192.168.1.24`）、`quickshare-mobile.png`、`quickshare-lightbox.png`；重拍 `market.png`、`home.png` 以包含「快传」插件与 6 个收藏的新布局
+- 发布资产：`QuickToolbox_0.6.0_x64-setup.exe`（NSIS 安装包）与 `QuickToolbox_0.6.0_portable.exe`（便携版）
+
 ## [0.5.0] - 2026-12-20
 
 「剪贴板体验跃升」版本：参考 Ditto / CopyQ / EcoPaste 等开源剪贴板管理器的优点（键盘优先、空格预览、固定条目置顶、本地图片查看），重做图片移动缩放交互，让剪贴板从「能用」变成「顺手」。

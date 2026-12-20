@@ -146,6 +146,68 @@ pub struct TranslateHistoryItem {
     pub created_at: i64,
 }
 
+/// 已配对的手机设备（局域网快传）
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareDevice {
+    pub id: String,
+    pub name: String,
+    /// "ios" | "android" | "web"
+    pub platform: String,
+    /// 设备令牌的 SHA-256（不保存明文）
+    pub token_hash: String,
+    pub paired_at: i64,
+    pub last_seen_at: i64,
+}
+
+/// 一条快传记录（手机 → 电脑收件箱，或电脑 → 手机发件箱）
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareItem {
+    pub id: String,
+    /// "in" | "out"
+    pub direction: String,
+    /// "link" | "text" | "image" | "file"
+    pub kind: String,
+    pub title: String,
+    pub text: String,
+    pub url: String,
+    pub file_name: String,
+    /// 文件绝对路径（仅本机使用，不通过 HTTP 接口暴露给手机）
+    pub file_path: Option<String>,
+    pub mime: String,
+    pub size: u64,
+    pub source_device_id: String,
+    pub source_name: String,
+    pub created_at: i64,
+    pub read: bool,
+    pub pinned: bool,
+}
+
+/// 局域网快传持久化配置与数据
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct QuickshareData {
+    /// 用户是否启用（下次启动时自动恢复服务）
+    pub enabled: bool,
+    pub port: u16,
+    pub devices: Vec<ShareDevice>,
+    pub inbox: Vec<ShareItem>,
+    pub outbox: Vec<ShareItem>,
+}
+
+impl Default for QuickshareData {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 17890,
+            devices: Vec::new(),
+            inbox: Vec::new(),
+            outbox: Vec::new(),
+        }
+    }
+}
+
 /// data.json 的完整结构（所有字段带默认值，向后兼容）
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default, rename_all = "camelCase")]
@@ -155,6 +217,7 @@ pub struct DataFile {
     pub notes: Vec<Note>,
     pub pins: Vec<PinEntry>,
     pub translate_history: Vec<TranslateHistoryItem>,
+    pub quickshare: QuickshareData,
 }
 
 impl Default for DataFile {
@@ -165,6 +228,7 @@ impl Default for DataFile {
             notes: Vec::new(),
             pins: Vec::new(),
             translate_history: Vec::new(),
+            quickshare: QuickshareData::default(),
         }
     }
 }

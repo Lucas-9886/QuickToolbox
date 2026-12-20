@@ -47,7 +47,10 @@ export type IconName =
   | "number"
   | "undo"
   | "redo"
-  | "save";
+  | "save"
+  | "send"
+  | "folder"
+  | "file";
 
 export const ICON_PATHS: Record<IconName, string> = {
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/>',
@@ -116,4 +119,8 @@ export const ICON_PATHS: Record<IconName, string> = {
   undo: '<path d="M9 6.5L4 11.5l5 5"/><path d="M4 11.5h10.2a4.8 4.8 0 0 1 0 9.5H12"/>',
   redo: '<path d="M15 6.5l5 5-5 5"/><path d="M20 11.5H9.8a4.8 4.8 0 0 0 0 9.5H12"/>',
   save: '<path d="M12 3.5v11"/><path d="M7.5 10L12 14.5 16.5 10"/><path d="M4.5 17.5v1.8A1.7 1.7 0 0 0 6.2 21h11.6a1.7 1.7 0 0 0 1.7-1.7v-1.8"/>',
+  send: '<path d="M20.5 3.5L3.5 10.2l6.6 2.7 2.7 6.6z"/><path d="M10.1 12.9l4.4-4.4"/>',
+  folder:
+    '<path d="M3.5 7.5a1.8 1.8 0 0 1 1.8-1.8h4.1l2 2.1h7.3a1.8 1.8 0 0 1 1.8 1.8v7.6a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8z"/>',
+  file: '<path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13.5 3.5V8H18"/>',
 };

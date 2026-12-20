@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080b17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="快传">
+<link rel="manifest" href="/manifest.webmanifest">
+<title>QuickToolbox 快传</title>
+<style>
+  :root { --bg:#070a16; --panel:rgba(255,255,255,.055); --line:rgba(255,255,255,.11); --text:#f2f5ff; --dim:#aab3cf; --muted:#7f89a8; --accent:#7c8cff; --cyan:#38bdf8; --green:#45e0a0; --red:#ff7b7b; --radius:18px; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; padding:0; min-height:100%; }
+  body { font-family:"Segoe UI Variable Text","PingFang SC","Microsoft YaHei UI",system-ui,sans-serif; color:var(--text); background:
+    radial-gradient(1100px 700px at 88% -10%, rgba(124,92,255,.34), transparent 60%),
+    radial-gradient(900px 650px at -10% 105%, rgba(46,190,235,.26), transparent 60%),
+    linear-gradient(160deg,#070a16 0%,#0c1126 55%,#111b3c 100%);
+    background-attachment:fixed; font-size:15px; line-height:1.5; }
+  #app { max-width:600px; margin:0 auto; padding:calc(16px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom)); }
+  header { display:flex; align-items:center; gap:12px; margin:4px 2px 16px; }
+  .logo { width:42px; height:42px; border-radius:13px; display:grid; place-items:center; font-size:20px; background:linear-gradient(135deg,#8b7bff,#46c6ff); box-shadow:0 8px 24px rgba(108,140,255,.35); flex:none; }
+  header h1 { font-size:17px; margin:0; letter-spacing:.2px; }
+  header p { margin:1px 0 0; font-size:12px; color:var(--dim); }
+  .pill { margin-left:auto; font-size:11.5px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); color:var(--dim); background:rgba(0,0,0,.18); white-space:nowrap; }
+  .pill.ok { color:var(--green); border-color:rgba(69,224,160,.35); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-bottom:12px; backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:inset 0 1px 0 rgba(255,255,255,.07), 0 12px 32px rgba(0,0,0,.22); }
+  h2 { font-size:16px; margin:0 0 6px; }
+  .muted { color:var(--dim); font-size:13px; }
+  label.blk { display:block; font-size:12.5px; color:var(--dim); margin:12px 0 6px; }
+  input[type=text], input[type=number], input:not([type]), textarea { width:100%; background:rgba(6,9,20,.55); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:11px 13px; font-size:16px; outline:none; font-family:inherit; }
+  input:focus, textarea:focus { border-color:rgba(140,156,255,.65); box-shadow:0 0 0 3px rgba(124,140,255,.16); }
+  textarea { resize:vertical; min-height:86px; line-height:1.55; }
+  button, .pick span, a.btn { appearance:none; border:1px solid var(--line); border-radius:12px; padding:11px 16px; font-size:14.5px; font-weight:600; color:var(--text); background:rgba(255,255,255,.07); cursor:pointer; font-family:inherit; display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; text-decoration:none; }
+  button.primary, a.btn.primary { background:linear-gradient(135deg,#7486ff,#9b7bff); border-color:transparent; box-shadow:0 8px 22px rgba(116,134,255,.32); }
+  button.cyan, a.btn.cyan { background:linear-gradient(135deg,#2ea8e6,#38bdf8); border-color:transparent; box-shadow:0 8px 22px rgba(56,189,248,.25); }
+  button.ghost, a.btn.ghost { background:rgba(255,255,255,.04); }
+  button:disabled { opacity:.5; }
+  .row { display:flex; gap:10px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  .row > button { flex:1; }
+  .hint { font-size:12.5px; color:var(--dim); margin:10px 0 0; min-height:18px; }
+  .hint.err { color:var(--red); }
+  .hint.ok { color:var(--green); }
+  .tabs { display:flex; gap:6px; padding:5px; background:rgba(4,7,17,.52); border:1px solid var(--line); border-radius:14px; margin-bottom:12px; }
+  .tabs button { flex:1; border:0; background:transparent; color:var(--dim); border-radius:10px; min-height:40px; padding:8px 10px; font-size:14px; }
+  .tabs button.active { color:var(--text); background:rgba(124,140,255,.24); box-shadow:inset 0 1px 0 rgba(255,255,255,.12); }
+  .tabs em { font-style:normal; font-size:11px; background:var(--cyan); color:#07101f; padding:0 6px; border-radius:999px; margin-left:4px; font-weight:700; }
+  .pick-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .pick { position:relative; display:block; }
+  .pick input { position:absolute; opacity:0; width:1px; height:1px; }
+  .pick span { width:100%; padding:18px 10px; flex-direction:column; gap:6px; background:rgba(255,255,255,.045); border-style:dashed; }
+  .pick span b { font-size:15px; }
+  .pick span i { font-style:normal; font-size:11.5px; color:var(--muted); font-weight:400; }
+  .uploads { margin-top:12px; display:flex; flex-direction:column; gap:10px; }
+  .up-item { background:rgba(4,7,17,.4); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .up-top { display:flex; gap:8px; align-items:center; font-size:12.5px; }
+  .up-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bar { height:6px; border-radius:999px; background:rgba(255,255,255,.08); overflow:hidden; margin-top:8px; }
+  .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#7c8cff,#38bdf8); transition:width .15s linear; }
+  .up-state { font-size:11.5px; color:var(--muted); }
+  .up-state.ok { color:var(--green); } .up-state.err { color:var(--red); }
+  .empty { color:var(--muted); font-size:13px; text-align:center; padding:26px 12px; }
+  .out-item { background:rgba(4,7,17,.38); border:1px solid var(--line); border-radius:13px; padding:12px; margin-bottom:9px; }
+  .out-item:last-child { margin-bottom:0; }
+  .out-head { display:flex; gap:8px; align-items:center; font-size:11.5px; color:var(--muted); margin-bottom:5px; }
+  .tag { padding:1px 7px; border-radius:999px; background:rgba(124,140,255,.18); color:#c6d0ff; font-size:10.5px; }
+  .out-text { font-size:14px; word-break:break-word; white-space:pre-wrap; }
+  .out-title { font-size:14px; font-weight:600; word-break:break-word; margin-bottom:3px; }
+  .out-url { display:block; color:#8fd4ff; font-size:12.5px; word-break:break-all; margin-top:4px; text-decoration:none; }
+  .out-actions { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  .out-actions button, .out-actions a.btn { min-height:34px; padding:5px 12px; font-size:12.5px; border-radius:9px; flex:1; }
+  .out-img { display:block; max-width:100%; max-height:220px; border-radius:10px; margin-top:8px; border:1px solid var(--line); object-fit:contain; background:#050812; }
+  .sent-item { display:flex; gap:8px; align-items:center; font-size:12.5px; padding:7px 0; border-bottom:1px solid rgba(255,255,255,.06); color:var(--dim); }
+  .sent-item:last-child { border-bottom:0; }
+  .sent-item b { color:var(--text); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+  footer { text-align:center; color:var(--muted); font-size:11.5px; margin-top:14px; }
+  #toast { position:fixed; left:50%; bottom:calc(22px + env(safe-area-inset-bottom)); transform:translate(-50%,16px); background:rgba(15,20,38,.95); border:1px solid var(--line); color:var(--text); padding:9px 16px; border-radius:999px; font-size:13px; opacity:0; pointer-events:none; transition:.22s; z-index:50; max-width:88vw; text-align:center; }
+  #toast.show { opacity:1; transform:translate(-50%,0); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">⚡</div>
+    <div>
+      <h1>QuickToolbox 快传</h1>
+      <p id="subtitle">正在连接电脑…</p>
+    </div>
+    <span id="conn" class="pill">未连接</span>
+  </header>
+
+  <section id="pairView" class="card" hidden>
+    <h2>配对到电脑</h2>
+    <p class="muted" id="pairIntro">请扫描电脑端「快传」页面上的二维码；也可以输入 6 位配对码，然后在电脑端点击「允许」。</p>
+    <label class="blk" for="codeInput">6 位配对码</label>
+    <input id="codeInput" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="例如 482913">
+    <label class="blk" for="nameInput">这台手机的名称（可选）</label>
+    <input id="nameInput" type="text" maxlength="32" placeholder="例如 我的 iPhone">
+    <div class="row"><button id="pairBtn" class="primary">请求配对</button></div>
+    <p id="pairHint" class="hint"></p>
+  </section>
+
+  <section id="mainView" hidden>
+    <div class="tabs">
+      <button data-tab="send" class="active">发送到电脑</button>
+      <button data-tab="outbox">电脑发来 <em id="outCount" hidden>0</em></button>
+    </div>
+
+    <div id="sendTab">
+      <div class="card">
+        <label class="blk" for="textInput">链接 / 文字</label>
+        <textarea id="textInput" placeholder="粘贴网页链接，或输入想发到电脑的文字…"></textarea>
+        <label class="blk" for="titleInput">标题（可选）</label>
+        <input id="titleInput" type="text" maxlength="120" placeholder="分享文章时可带上标题">
+        <div class="row">
+          <button id="sendTextBtn" class="primary">发送到电脑</button>
+          <button id="pasteBtn" class="ghost" hidden>粘贴剪贴板</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="muted" style="font-size:12.5px;margin-bottom:10px">相册图片或文件 · 单文件上限 50 MB · 局域网直传</div>
+        <div class="pick-row">
+          <label class="pick"><input id="imageInput" type="file" accept="image/*" multiple hidden><span><b>选择图片</b><i>来自相册，可多选</i></span></label>
+          <label class="pick"><input id="fileInput" type="file" multiple hidden><span><b>选择文件</b><i>任意类型，可多选</i></span></label>
+        </div>
+        <div id="uploadList" class="uploads"></div>
+      </div>
+
+      <div id="sentCard" class="card" hidden>
+        <div class="muted" style="font-size:12px;margin-bottom:4px">本次已发送</div>
+        <div id="sentList"></div>
+      </div>
+    </div>
+
+    <div id="outboxTab" hidden>
+      <div class="card">
+        <div id="outList" class="empty">电脑还没有发来内容</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>同一 Wi-Fi 局域网直连 · 数据不离开本地网络</footer>
+</div>
+<div id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var STORE_KEY = 'qt_share_session_v1';
+  var session = null;
+  var tab = 'send';
+  var outboxItems = [];
+  var sentRecords = [];
+  var pollTimer = 0;
+  var toastTimer = 0;
+
+  try { session = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { session = null; }
+  function saveSession(s) {
+    session = s;
+    try { if (s) localStorage.setItem(STORE_KEY, JSON.stringify(s)); else localStorage.removeItem(STORE_KEY); } catch (e) {}
+  }
+  function toast(msg) {
+    var t = $('#toast'); if (!t) return;
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+  function platform() {
+    var ua = navigator.userAgent || '';
+    if (/iPad|iPhone|iPod/.test(ua) || (ua.indexOf('Macintosh') >= 0 && 'ontouchend' in document)) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    return 'web';
+  }
+  function defaultName() {
+    var p = platform();
+    if (p === 'ios') return 'iPhone';
+    if (p === 'android') return 'Android 手机';
+    return '手机浏览器';
+  }
+  function api(path, opts) {
+    opts = opts || {};
+    var headers = Object.assign({}, opts.headers || {});
+    if (session && session.token) headers['Authorization'] = 'Bearer ' + session.token;
+    return fetch(path, Object.assign({}, opts, { headers: headers })).then(function (res) {
+      return res.text().then(function (txt) {
+        var data = null;
+        try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
+        if (!res.ok) {
+          var msg = (data && data.error && data.error.message) || ('请求失败 (' + res.status + ')');
+          var err = new Error(msg); err.status = res.status; err.code = data && data.error && data.error.code;
+          if (res.status === 401 && path !== '/api/v1/pair') { logout(true); }
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+  function showPair(message, isError) {
+    $('#mainView').hidden = true;
+    $('#pairView').hidden = false;
+    $('#conn').textContent = '未配对'; $('#conn').className = 'pill';
+    $('#subtitle').textContent = '等待与电脑配对';
+    var hint = $('#pairHint');
+    hint.textContent = message || '';
+    hint.className = 'hint' + (isError ? ' err' : '');
+    if (!message) { hint.textContent = '扫描电脑端二维码可自动配对'; }
+    if (!session) $('#nameInput').value = localStorage.getItem('qt_share_name') || defaultName();
+  }
+  function showMain() {
+    $('#pairView').hidden = true;
+    $('#mainView').hidden = false;
+    $('#conn').textContent = '已连接'; $('#conn').className = 'pill ok';
+    $('#subtitle').textContent = '已配对：' + (session.serverName || '电脑') + ' · ' + (session.deviceName || defaultName());
+    fetchOutbox(); startPolling();
+  }
+  function logout(silent) {
+    saveSession(null); stopPolling();
+    if (!silent) toast('已断开连接');
+    showPair(silent ? '配对已失效，请重新扫码或在电脑端输入配对码' : '', true);
+  }
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(function () { if (!document.hidden && session) fetchOutbox(); }, 2500);
+  }
+  function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; } }
+
+  // ---------- 配对流程 ----------
+  function pairWithQrToken(token) {
+    showPair('正在通过二维码配对…', false);
+    api('/api/v1/pair', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'qr', token: token, name: defaultName(), platform: platform() })
+    }).then(function (res) {
+      saveSession({ token: res.token, deviceId: res.deviceId, deviceName: res.deviceName, serverName: res.serverName });
+      try { localStorage.setItem('qt_share_name', res.deviceName); } catch (e) {}
+      showMain(); toast('配对成功：' + res.serverName);
+    }).catch(function (e) { showPair(e.message || '二维码已过期，请在电脑端刷新后重新扫码', true); });
+  }
+
+  function pairWithCode() {
+    var code = $('#codeInput').value.replace(/\D/g, '');
+    var name = $('#nameInput').value.trim() || defaultName();
+    if (code.length !== 6) { $('#pairHint').textContent = '请输入 6 位数字配对码'; $('#pairHint').className = 'hint err'; return; }
+    try { localStorage.setItem('qt_share_name', name); } catch (e) {}
+    var btn = $('#pairBtn'); btn.disabled = true;
+    var hint = $('#pairHint'); hint.className = 'hint'; hint.textContent = '正在请求配对，请在电脑端点击「允许」…';
+    api('/api/v1/pair', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'code', code: code, name: name, platform: platform() })
+    }).then(function (res) {
+      if (!res || !res.requestId) throw new Error('配对请求失败');
+      var requestId = res.requestId, tries = 0;
+      var timer = setInterval(function () {
+        tries++;
+        fetch('/api/v1/pair/status?requestId=' + encodeURIComponent(requestId)).then(function (r) { return r.json(); }).then(function (st) {
+          if (!timer) return;
+          if (st.status === 'approved' && st.token) {
+            clearInterval(timer); timer = 0; btn.disabled = false;
+            saveSession({ token: st.token, deviceId: st.deviceId, deviceName: name, serverName: st.serverName });
+            showMain(); toast('配对成功：' + (st.serverName || '电脑'));
+          } else if (st.status === 'denied' || st.status === 'expired' || tries > 90) {
+            clearInterval(timer); timer = 0; btn.disabled = false;
+            var expired = st.status === 'expired' || tries > 90;
+            hint.textContent = st.status === 'denied' ? '电脑端拒绝了配对请求' : '配对超时，请刷新电脑端配对码后重试';
+            hint.className = 'hint err';
+            if (!expired && st.status !== 'denied') hint.textContent = '配对未完成';
+          }
+        }).catch(function () { /* 网络抖动继续轮询 */ });
+      }, 1000);
+    }).catch(function (e) {
+      btn.disabled = false; hint.textContent = e.message || '配对失败'; hint.className = 'hint err';
+    });
+  }
+
+  function tryRestore() {
+    if (!session || !session.token) { showPair('', false); return; }
+    api('/api/v1/ping').then(function (res) {
+      session.serverName = res.serverName || session.serverName;
+      session.deviceName = res.deviceName || session.deviceName;
+      showMain();
+    }).catch(function (e) {
+      if (e.status !== 401) { showPair('无法连接电脑：' + (e.message || '请确认手机与电脑在同一 Wi-Fi，且电脑端快传已启动'), true); }
+    });
+  }
+
+  // ---------- 发送：文本 / 链接 ----------
+  function sendText() {
+    var text = $('#textInput').value.trim();
+    var title = $('#titleInput').value.trim();
+    if (!text) { toast('请输入链接或文字'); return; }
+    var btn = $('#sendTextBtn'); btn.disabled = true; btn.textContent = '发送中…';
+    api('/api/v1/items', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: /^https?:\/\//i.test(text) ? 'link' : 'text', text: text, title: title, url: '' })
+    }).then(function (res) {
+      var item = res.item || {};
+      $('#textInput').value = ''; $('#titleInput').value = '';
+      addSent(item.kind === 'link' ? '链接' : '文字', item.title || text);
+      toast(res.duplicate ? '刚发送过相同内容' : '已发送到电脑');
+    }).catch(function (e) { toast(e.message || '发送失败'); })
+      .then(function () { btn.disabled = false; btn.textContent = '发送到电脑'; });
+  }
+
+  function addSent(kind, label) {
+    sentRecords.unshift({ kind: kind, label: label });
+    sentRecords = sentRecords.slice(0, 8);
+    renderSent();
+  }
+  function renderSent() {
+    var card = $('#sentCard'), list = $('#sentList');
+    card.hidden = sentRecords.length === 0;
+    list.textContent = '';
+    sentRecords.forEach(function (r) {
+      var row = document.createElement('div'); row.className = 'sent-item';
+      var tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = r.kind;
+      var b = document.createElement('b'); b.textContent = r.label;
+      var ok = document.createElement('span'); ok.textContent = '已送达'; ok.style.color = 'var(--green)';
+      row.appendChild(tag); row.appendChild(b); row.appendChild(ok); list.appendChild(row);
+    });
+  }
+
+  // ---------- 发送：文件 / 图片（流式 raw body + 进度） ----------
+  function fmtSize(n) {
+    if (!n && n !== 0) return '';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(1) + ' MB';
+  }
+  function uploadOne(file, kind) {
+    return new Promise(function (resolve, reject) {
+      var row = document.createElement('div'); row.className = 'up-item';
+      var top = document.createElement('div'); top.className = 'up-top';
+      var name = document.createElement('span'); name.className = 'up-name'; name.textContent = file.name || 'file';
+      var size = document.createElement('span'); size.className = 'up-state'; size.textContent = fmtSize(file.size);
+      var state = document.createElement('span'); state.className = 'up-state'; state.textContent = '等待中';
+      top.appendChild(name); top.appendChild(size); top.appendChild(state);
+      var bar = document.createElement('div'); bar.className = 'bar'; var fill = document.createElement('i'); bar.appendChild(fill);
+      row.appendChild(top); row.appendChild(bar);
+      $('#uploadList').appendChild(row);
+      if (file.size > 50 * 1024 * 1024) { state.textContent = '超过 50 MB'; state.className = 'up-state err'; reject(new Error(file.name + ' 超过 50 MB 上限')); return; }
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/v1/files?name=' + encodeURIComponent(file.name || 'file') + '&kind=' + encodeURIComponent(kind));
+      xhr.setRequestHeader('Authorization', 'Bearer ' + session.token);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = function (ev) {
+        if (!ev.lengthComputable) return;
+        var pct = Math.round(ev.loaded / ev.total * 100);
+        fill.style.width = pct + '%'; state.textContent = pct + '%';
+      };
+      xhr.onload = function () {
+        var data = null; try { data = JSON.parse(xhr.responseText); } catch (e) {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          fill.style.width = '100%'; state.textContent = '已送达'; state.className = 'up-state ok';
+          resolve(data && data.item ? data.item : {});
+        } else {
+          if (xhr.status === 401) logout(true);
+          var msg = (data && data.error && data.error.message) || ('上传失败 (' + xhr.status + ')');
+          state.textContent = msg; state.className = 'up-state err'; reject(new Error(msg));
+        }
+      };
+      xhr.onerror = function () { state.textContent = '网络错误'; state.className = 'up-state err'; reject(new Error('网络连接失败')); };
+      xhr.send(file);
+    });
+  }
+  function onFilesPicked(input, kind) {
+    var files = Array.prototype.slice.call(input.files || []);
+    input.value = '';
+    if (!files.length || !session) return;
+    var chain = Promise.resolve();
+    files.forEach(function (file) {
+      chain = chain.then(function () {
+        return uploadOne(file, kind).then(function (item) {
+          addSent(kind === 'image' ? '图片' : '文件', item.fileName || file.name || 'file');
+          toast((file.name || '文件') + ' 已送达');
+        }).catch(function (e) { toast(e.message || '上传失败'); });
+      });
+    });
+  }
+
+  // ---------- 电脑发来 ----------
+  function fetchOutbox() {
+    if (!session) return;
+    api('/api/v1/outbox').then(function (data) {
+      outboxItems = (data && data.items) || [];
+      renderOutbox();
+    }).catch(function () {});
+  }
+  function renderOutbox() {
+    var list = $('#outList');
+    var badge = $('#outCount');
+    if (!outboxItems.length) {
+      list.className = 'empty'; list.textContent = '电脑还没有发来内容';
+      badge.hidden = true; return;
+    }
+    badge.hidden = false; badge.textContent = String(outboxItems.length);
+    list.className = ''; list.textContent = '';
+    outboxItems.forEach(function (item) {
+      var card = document.createElement('div'); card.className = 'out-item';
+      var head = document.createElement('div'); head.className = 'out-head';
+      var tag = document.createElement('span'); tag.className = 'tag';
+      tag.textContent = item.kind === 'link' ? '链接' : item.kind === 'text' ? '文字' : item.kind === 'image' ? '图片' : '文件';
+      var from = document.createElement('span'); from.textContent = (item.sourceName || '电脑') + ' · ' + fmtTime(item.createdAt);
+      head.appendChild(tag); head.appendChild(from); card.appendChild(head);
+
+      var fileUrl = '/api/v1/file/' + encodeURIComponent(item.id) + '?token=' + encodeURIComponent(session.token);
+      if (item.kind === 'image') {
+        var img = document.createElement('img'); img.className = 'out-img'; img.loading = 'lazy';
+        img.src = fileUrl + '&inline=1'; img.alt = item.fileName || '图片'; card.appendChild(img);
+      } else if (item.kind === 'file') {
+        var fileRow = document.createElement('div'); fileRow.className = 'out-text';
+        fileRow.textContent = (item.fileName || '文件') + ' · ' + fmtSize(item.size); card.appendChild(fileRow);
+      }
+      if (item.kind === 'link' && item.title && item.title !== item.text && item.title !== item.url) {
+        var titleEl = document.createElement('div'); titleEl.className = 'out-title'; titleEl.textContent = item.title; card.appendChild(titleEl);
+      }
+      if (item.text && item.kind !== 'file' && item.kind !== 'image') {
+        if (!(item.kind === 'link' && item.text === item.url)) {
+          var txt = document.createElement('div'); txt.className = 'out-text'; txt.textContent = item.text; card.appendChild(txt);
+        }
+      }
+      if (item.url) {
+        var a = document.createElement('a'); a.className = 'out-url'; a.href = item.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = item.url; card.appendChild(a);
+      }
+      var actions = document.createElement('div'); actions.className = 'out-actions';
+      if (item.kind === 'link' || item.kind === 'text') {
+        var copyBtn = document.createElement('button'); copyBtn.className = 'ghost'; copyBtn.textContent = '复制';
+        copyBtn.onclick = function () { copyText(item.url || item.text || ''); };
+        actions.appendChild(copyBtn);
+        if (item.url) {
+          var openA = document.createElement('a'); openA.className = 'btn primary'; openA.href = item.url; openA.target = '_blank'; openA.rel = 'noopener'; openA.textContent = '打开链接';
+          actions.appendChild(openA);
+        }
+      } else {
+        var dl = document.createElement('a'); dl.className = 'btn cyan'; dl.href = fileUrl; dl.textContent = item.kind === 'image' ? '保存图片' : '下载文件';
+        actions.appendChild(dl);
+      }
+      card.appendChild(actions); list.appendChild(card);
+    });
+  }
+  function fmtTime(ts) {
+    if (!ts) return '';
+    var d = new Date(ts), n = new Date();
+    var hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    if (d.toDateString() === n.toDateString()) return '今天 ' + hm;
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hm;
+  }
+  function copyText(text) {
+    if (!text) return;
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { toast('已复制'); }, function () { fallbackCopy(text); });
+    } else {
+      fallbackCopy(text);
+    }
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    try { document.execCommand('copy'); toast('已复制'); } catch (e) { toast('请长按内容手动复制'); }
+    document.body.removeChild(ta);
+  }
+
+  // ---------- 事件绑定 ----------
+  function setTab(next) {
+    tab = next;
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === next);
+    });
+    $('#sendTab').hidden = next !== 'send';
+    $('#outboxTab').hidden = next !== 'outbox';
+    if (next === 'outbox') fetchOutbox();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) {
+    b.addEventListener('click', function () { setTab(b.getAttribute('data-tab')); });
+  });
+  $('#pairBtn').addEventListener('click', pairWithCode);
+  $('#codeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') pairWithCode(); });
+  $('#sendTextBtn').addEventListener('click', sendText);
+  $('#imageInput').addEventListener('change', function () { onFilesPicked(this, 'image'); });
+  $('#fileInput').addEventListener('change', function () { onFilesPicked(this, 'file'); });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && session) { fetchOutbox(); startPolling(); } else if (document.hidden) { stopPolling(); }
+  });
+  if (navigator.clipboard && navigator.clipboard.readText) {
+    var pb = $('#pasteBtn'); pb.hidden = false;
+    pb.addEventListener('click', function () {
+      navigator.clipboard.readText().then(function (t) { if (t) { $('#textInput').value = t; toast('已粘贴'); } else toast('剪贴板为空'); })
+        .catch(function () { toast('请长按输入框手动粘贴'); });
+    });
+  }
+  $('#nameInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') pairWithCode(); });
+
+  // ---------- 启动 ----------
+  (function init() {
+    var hash = location.hash || '';
+    var m = hash.match(/[#&]pair=([A-Za-z0-9_-]+)/);
+    if (m && m[1]) {
+      var token = decodeURIComponent(m[1]);
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+      pairWithQrToken(token);
+    } else {
+      tryRestore();
+    }
+  })();
+})();
+</script>
+</body>
+</html>
