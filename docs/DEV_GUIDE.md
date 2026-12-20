@@ -97,8 +97,10 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - [ ] 设置：切换翻译引擎时显示对应配置（彩云 Token / 百度 AppID+密钥 / DeepL / 大模型预设）；条数上限、失焦隐藏、隐藏后释放界面保存后立即生效
 - [ ] 首页输入关键词：出现匹配条目 + 三个动作行；`Enter` 触发翻译并写入翻译历史；`Esc` 清空 / 收起
 - [ ] 插件市场：左侧栏心形图标或托盘「插件市场」进入；点「计算器」爱心 → 首页卡片与左侧栏出现计算器（4 个收藏）；再点灭 → 回到 3 个；「恢复默认」回到 clip/notes/translator；未收藏的小工具仍在市场中可随时加回
-- [ ] 剪贴板视图：搜索、类型筛选、收藏、复制、删除、清空
-- [ ] 剪贴板图片：复制一张图片 → 出现在「图片」分类；点缩略图打开灯箱 → 滚轮缩放 / 拖动 / 双击 100%·200% → 灯箱内复制与置顶 → `Esc` 只关闭灯箱
+- [ ] 剪贴板视图：标签页计数正确；收藏条目置顶且为金色样式；选中行有高亮与左侧发光条并显示操作按钮；图片行显示 `宽 × 高 px`；搜索、收藏、复制、删除、清空正常
+- [ ] 剪贴板键盘优先：点侧栏进入剪贴板后 `↑/↓` 移动选中（自动滚动）、`Home/End` 首尾、`Enter` 复制、`空格` 在选中行是图片时打开灯箱 / 文本时打开全文预览（Esc 或空格关闭）、`Ctrl+1~9` 快复制、`Ctrl+D` 收藏、`Delete` 删除、`Ctrl+F` 或 `/` 聚焦搜索；搜索框内 `↑/↓` 移动列表、`Enter` 复制、`Esc` 先清空再失焦
+- [ ] 图片灯箱：滚轮以指针为中心缩放（指针下的像素保持不动）；放大后拖动平移且有边界约束/惯性；`适应` / `1:1` 按钮与激活态、百分比与像素尺寸显示正确；双击在适应↔1:1 切换（小图→200%）；多张图片用左右箭头或 `←/→/[ ]/PageUp/PageDown` 循环切换；`+/-/0/1` 快捷键；`Ctrl+C` 复制、`Ctrl+P` 置顶；点击图片外遮罩关闭、拖动后不误关闭
+- [ ] 置顶图片窗：滚轮 41%→77% 定点缩放；放大后拖动平移（窗口位置不变）；点「适应」后按住图片拖动整个窗口移动；双击适应↔1:1；右下角/四边把手可 8 向拉伸窗口（右下角有握把提示），窗口缩放后处于适应态会自动重新适应；拖动标题栏移动、总在最前、复制、关闭按钮不被缩放把手挡住；关闭后 `pins` 记录移除、重启后恢复位置与尺寸
 - [ ] 悬停条目点「置顶」：生成居中便签窗（`pin-<id>`），拖动 / 缩放正常，总在最前按钮可切换且重开程序后恢复，复制按钮写回剪贴板，关闭后 `data.json` 中对应 pin 被移除
 - [ ] 备忘录：新建 → 输入标题与正文 → 底部出现「已保存 HH:mm:ss」，重启后内容仍在
 - [ ] 翻译：中→英、英→中自动方向正确，默认 `via 彩云小译`（无代理下也应成功），译文可复制；断网时给出可读错误信息
@@ -122,6 +124,8 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - `Alt+Space` 在本机被 uTools 占用，不要在测试里假设 `Alt+Space` 是本程序快捷键
 - 结束进程不要用 `taskkill` / `Stop-Process`（可能挂起）；优先 `$p.Kill()`，若 `.Kill()` 也超时（截屏覆盖层 / WebView2 退出慢时偶尔出现）改用 Win32 `OpenProcess + TerminateProcess` 强杀 PID
 - 截屏自动化：`Ctrl+Alt+A` 用 `keybd_event` 依次按下 Ctrl/Alt/A 再逆序抬起（每次保持 ≥ 35ms）；等待覆盖层就绪用 `FindWindow("Tauri Window","QuickToolbox · 截屏")` 并确认 `IsWindowVisible`（创建时可先隐藏，前端加载截图完成后才显示）；坐标统一用物理像素（`SetProcessDPIAware`），本机 200% 缩放下 2000,1200 物理 = 1000,600 CSS
+- 剪贴板查看器自动化：滚轮用 `mouse_event(0x0800, 0, 0, ±120, 0)`（每次之间 sleep 60ms，给 rAF 平滑留时间）；灯箱/置顶窗拖动用「按下 → 分步 `SetCursorPos` → 抬起」；置顶窗右下角把手在窗口内 `(R-10, B-10)` 物理像素附近，拖到目标位置即触发 `startResizeDragging`，之后用 `GetWindowRect` 核对新尺寸；置顶窗位置/尺寸会被 `Resized`/`Moved` 持久化，测试前备份用户数据
+- 文档截图脱敏：`docs/screenshots/clipboard*.png` 与 `pin.png` 使用演示数据与自绘演示图片生成（不要直接截真实剪贴板内容）；演示数据生成前先备份 `%APPDATA%\com.quicktoolbox.desktop`，截完恢复
 - 截屏文字工具测试：点击后等 ~500ms 再 `Set-Clipboard` + Ctrl+V 粘贴，等 300ms 再 Enter；不要用 `SendKeys` 中文；若覆盖层在 Enter 后消失，多半是输入框没拿到焦点（返回 `onPointerUp/pointerup` 打开逻辑检查）
 - 模拟粘贴中文时用 `Set-Clipboard` + `Ctrl+V`，不要用 `SendKeys`（当前中文输入法会触发候选栏）；注意 `Set-Clipboard` 写入的内容会被应用剪贴板监听记录，测试完从备份恢复用户数据
 - 程序自身日志：临时排查可在 `src-tauri\src\lib.rs` 或 `screenshot.rs` 写 `%TEMP%\qt-*.log`，**提交前务必删掉调试日志**
@@ -146,6 +150,10 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 | 放大镜/取色永远不显示 | 放大镜容器 `v-if="magInfo"`，但 `updateMagnifier` 依赖容器内 `magCanvas` ref，首次调用时 ref 为 null 直接 return，死锁 | 放大镜容器改为 `v-show` 常驻 DOM，画布始终挂载 |
 | 另存为对话框看不到（只看到「处理中…」） | 覆盖层是 always-on-top 全屏窗口，未设 owner 的系统对话框被压在下面 | `rfd::FileDialog::set_parent(覆盖层窗口)`；再用后台线程 `FindWindowW("#32770","保存截屏") + SetWindowPos` 居中到鼠标所在显示器 |
 | 自定义协议加载的截图导致 canvas 被污染 / `getImageData` 抛错 | 响应缺少 CORS 头或未加 `crossOrigin="anonymous"` | `qtshot` 响应带 `Access-Control-Allow-Origin: *`；`new Image(); img.crossOrigin="anonymous"`；加载后先 `getImageData(0,0,1,1)` 主动触发并 toast 报错 |
+| 点侧栏进入剪贴板后，空格 / 回车不触发预览 / 复制 | 侧栏按钮仍保持焦点，列表快捷键里 `closest("button")` 把事件让给了按钮默认行为 | 列表 `onControl` 只判断 `.clipboard-view` 内控件；方向键移动选中时对侧栏 / 视图内非搜索框元素 `blur()` |
+| 置顶无边框窗边缘拖不动 / 图片拖不动 | 无边框透明窗原生边缘不响应 resize；旧实现只有标题栏 34px 可拖 | 自绘 8 向 `.pin-resize` 把手调用 `startResizeDragging`（并在 capabilities 加 `allow-start-resize-dragging`）；适应态拖动图片调用 `startDragging()` 移动整窗，放大态交给 `imageViewer` 平移 |
+| 灯箱滚轮缩放后图片跑丢 / 跳动 | 直接在 `transform-origin:center` 上乘 scale 且不约束平移 | 使用指针锚点公式更新 target 偏移并 clamp 到 `±(图片*zoom-舞台)/2`，rAF 平滑到目标值 |
+| 灯箱双击缩放时先触发关闭 | 点击遮罩关闭与图片点击冲突 | 通过 `insideDisplayedImage()` 判断点击是否在图片范围内，拖动超过 4px 标记 `moved` 不关闭；图片本身 `pointer-events:none` 由舞台统一接收 |
 
 ## 9. 数据与调试
 

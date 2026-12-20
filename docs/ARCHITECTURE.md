@@ -45,6 +45,9 @@
 │                                                                                       │
 │  core/api.ts   所有 invoke 命令的唯一封装（类型安全）                                  │
 │  core/types.ts 与 Rust serde camelCase 结构一一对应                                    │
+│  core/imageViewer.ts 可复用图片缩放/平移引擎（指针锚点缩放、边界约束+惯性、双指捏合）    │
+│  components/PinView.vue 置顶便签窗：图片滚轮缩放/平移/适应态拖整窗/8 向缩放把手          │
+│  plugins/clipboard/ClipboardView.vue 剪贴板：键盘优先列表 · 文本全文预览 · 图片灯箱      │
 │  plugins/registry.ts  插件元数据注册表（9 个插件，group: core|tool，DEFAULT_FAVORITES） │
 │  components/ScreenshotOverlay.vue   双 canvas 覆盖层编辑器（框选 / 窗口识别 / 标注 / 放大镜 / 导出）│
 │  components/ScreenshotCountdown.vue 延时倒计时小窗（SVG 环 + 取消）                     │
@@ -68,7 +71,7 @@
 - `RunEvent::ExitRequested` 且 `code` 为 `None`（所有窗口关闭造成的退出）时 `api.prevent_exit()`，所以销毁主窗口不会结束托盘进程；托盘「退出」和 `quit` 命令走 `app.exit(0)` 可正常退出。
 - 所有窗口加载同一份前端；`pin-*` 不靠 URL 传参，前端通过窗口 label（`pin-<pinId>`，`getCurrentWindow().label`）识别并进入 `PinView`。
 - 主面板与便签窗均使用 `transparent + decorations(false)` 的自绘圆角外壳。
-- 权限在 `src-tauri/capabilities/default.json` 中声明，作用窗口为 `main`、`pin-*` 与 `shot-*`；创建/销毁/定位窗口全部在 Rust 端完成，前端不直接操作窗口句柄。
+- 权限在 `src-tauri/capabilities/default.json` 中声明，作用窗口为 `main`、`pin-*` 与 `shot-*`；创建/销毁/定位窗口全部在 Rust 端完成，前端不直接操作窗口句柄。置顶窗因无边框窗口原生边缘不可拖，前端通过 `core:window:allow-start-resize-dragging` + `getCurrentWindow().startResizeDragging(dir)` 在 8 个自绘把手上触发系统缩放；`allow-start-dragging` 用于适应态按住置顶图片窗本体移动窗口。
 - 所有窗口加载同一份前端；`pin-*`、`shot-overlay-*`、`shot-countdown-*` 都通过 `getCurrentWindow().label` 路由到对应组件（`App.vue`），不使用 URL 查询参数。
 - 置顶窗位置以**物理像素**、尺寸以**逻辑像素**保存在 `PinEntry`，`Moved`/`Resized` 事件触发时落盘，应用重启后（延迟到事件循环启动，在独立线程中）`restore_pins()` 自动恢复。
 
@@ -200,6 +203,8 @@
 14. **另存为对话框与覆盖层的层级**：`rfd::FileDialog` 不设父窗口时是普通层级窗口，会被 always-on-top 全屏覆盖层挡住；因此把当前覆盖层（鼠标所在屏 `shot-overlay-<idx>`）设为对话框 owner，并另起轻量线程在对话框可见后按所在显示器物理区域居中（`SetWindowPos` 仅移动、不抢焦点不改尺寸）。`screenshot_action` 声明为 `async`，避免阻塞主线程事件循环。
 15. **截屏默认保存到 D 盘**：遵循本机「尽量避开 C 盘」的约定，`screen_dir` 在 `D:\QuickToolbox` 存在时返回 `D:\QuickToolbox\Screenshots`，否则回退 `picture_dir()/QuickToolbox/Screenshots`。截屏/钉桌面的图片通过 `clipboard::insert_image_history` 写入 `images/<id>.png` 并触发 `clipboard-changed`，剪贴板历史里去重哈希同步更新。
 16. **`CAPTURING` 状态机与一次性清理**：`start_capture` 入口 `swap(true)` 占用状态；后台线程开始时只能调用 `clear_session_dir()` 删除旧会话临时目录，**不能**调用 `cleanup_session`（后者会把 `CAPTURING` 复位为 false，导致新会话刚开始就失去重入保护）；只有真正取消/关闭/全部覆盖层销毁后的兜底清理才复位 `CAPTURING`。
+17. **图片查看器引擎（v0.5.0）**：`src/core/imageViewer.ts` 被灯箱与置顶图片窗共用。zoom 语义为 CSS 比例（1 = 图片 1px 对应 1 CSS px，`fit = min(舞台/图片, 1)` 小图不放大）；`target / cur` 双状态 + rAF 指数平滑（`TAU=42ms`）；缩放锚点公式 `u=(q-target)/s0 → target'=q-u*s1`（q 为相对舞台中心坐标），因此滚轮/按钮/双指捏合都保持指针下像素不动；平移范围按 `±max(0,(图片*zoom-舞台)/2)` 约束，小轴居中、大轴拖到边缘；拖动 1:1 直出并记录速度做 150ms 衰减惯性；`ResizeObserver` 在适应态跟随窗口重算 fit，非适应态仅 clamp；切换图片/尺寸变化通过 `watch(sizeRef)` 重置到适应。灯箱与置顶窗仅负责 DOM 事件绑定与工具栏；置顶窗在 `!canPan` 时把单指拖动转为 `startDragging()` 移动窗口，在 `canPan` 时交给引擎平移，窗口尺寸变化仍由 `Resized` 事件按逻辑像素持久化。
+18. **剪贴板列表键盘优先（v0.5.0）**：`ClipboardView.vue` 在 window 上注册 capture 级弹层键盘处理（灯箱/文本预览，优先于 App.vue 的 Esc 返回首页）与普通级列表快捷键；列表加载时收藏优先排序（`pinned desc, createdAt desc`），标签页计数来自一次额外的全量 `clipboard_list(null, "all")`；图片尺寸由 `imageDataUrl` 解码后缓存到 `imgMeta`；鼠标点击侧栏/标签按钮后，方向键移动选中会主动 blur 非搜索框元素，避免 `button` 吞掉空格/回车。全文预览仅存内存 `textPeek`，不新增后端命令。
 
 ## 7. 插件机制：如何新增一个插件
 
@@ -220,7 +225,7 @@
 
 - `npm run typecheck`：`vue-tsc --noEmit`，`strict` + `noUnusedLocals` + `noUnusedParameters`
 - `cargo test`（`src-tauri`）：12 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析）
-- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到 D 盘、延时倒计时与 Esc 取消）
+- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到 D 盘、延时倒计时与 Esc 取消）；**v0.5.0 剪贴板体验**（列表 ↑↓/空格/Enter/Ctrl+1~9/Ctrl+D/Delete/Ctrl+F、文本全文预览、灯箱滚轮指针锚点缩放 89%→168%、拖动边界平移、适应↔1:1、多图切换、置顶图片窗滚轮 41%→77%、放大拖动平移、适应态拖动整窗、8 向把手 746×535→626×445 后自动重适应 32%、重启恢复、双击切换）
 - 截屏相关临时文件：`%TEMP%\quicktoolbox-shot\<token>\mon<idx>.png`（会话结束/取消时删除对应 token 目录；进程异常退出可能遗留，可整体清理 `%TEMP%\quicktoolbox-shot`）；测试脚本与截图均为临时产物，提交前清理。
 - 前端无任何第三方 UI / 图标 / 状态库依赖（运行时仅 `vue` + `@tauri-apps/api`）
 - Rust 侧 release 构建开启 `lto`、`codegen-units=1`、`opt-level="s"`、`strip`，减小产物体积
