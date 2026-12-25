@@ -21,8 +21,19 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// 主窗口 label（首次呼出时按需创建，启动时不加载 WebView2）
 pub(crate) const MAIN_LABEL: &str = "main";
+/// 开机自启参数：通过注册表 Run 项以该参数启动时静默驻留托盘；手动双击启动则直接弹出主窗口
+pub(crate) const AUTOSTART_ARG: &str = "--autostart";
 /// 低内存模式：主面板隐藏后延迟多久释放界面（毫秒）
 const RELEASE_AFTER_HIDE_MS: u64 = 3200;
+
+/// 判断当前进程是否由开机自启拉起（命令行包含 `--autostart`）
+fn launched_by_autostart<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter().any(|a| a.as_ref() == AUTOSTART_ARG)
+}
 
 pub struct AppState {
     pub store: Mutex<Store>,
@@ -635,7 +646,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
+            Some(vec![AUTOSTART_ARG]),
         ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -727,6 +738,7 @@ pub fn run() {
             let store = Store::load(dir);
             let hotkey = store.data.settings.hotkey.clone();
             let shot_hotkey = store.data.settings.screenshot_hotkey.clone();
+            let auto_start = store.data.settings.auto_start;
             app.manage(AppState {
                 store: Mutex::new(store),
                 last_text_hash: Mutex::new(None),
@@ -777,6 +789,13 @@ pub fn run() {
             // 系统托盘
             build_tray(&handle)?;
 
+            // 兼容旧版注册表：已开启开机自启时重写 Run 项，确保带 `--autostart` 参数
+            if auto_start {
+                if let Err(e) = app.autolaunch().enable() {
+                    eprintln!("[QuickToolbox] 更新开机自启注册项失败: {e}");
+                }
+            }
+
             // 启动时忽略剪贴板里的旧内容
             clipboard::prime_hashes(&handle);
 
@@ -799,6 +818,11 @@ pub fn run() {
             quickshare::refresh_protocol_files(&handle);
             quickshare::autostart_if_enabled(handle.clone());
 
+            // 手动双击启动（非开机自启）时直接弹出主窗口；开机自启仍静默驻留托盘
+            if !launched_by_autostart(std::env::args()) {
+                show_main(&handle);
+            }
+
             Ok(())
         })
         .on_window_event(handle_window_event)
@@ -813,4 +837,28 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::{launched_by_autostart, AUTOSTART_ARG};
+
+    #[test]
+    fn detects_autostart_argument() {
+        assert!(launched_by_autostart([
+            "quick-toolbox.exe".to_string(),
+            AUTOSTART_ARG.to_string(),
+        ]));
+        assert!(launched_by_autostart(["quick-toolbox.exe", "--autostart"]));
+    }
+
+    #[test]
+    fn manual_launch_has_no_autostart_argument() {
+        assert!(!launched_by_autostart(["quick-toolbox.exe"]));
+        assert!(!launched_by_autostart([
+            "quick-toolbox.exe",
+            "--not-autostart",
+            "autostart",
+        ]));
+    }
 }

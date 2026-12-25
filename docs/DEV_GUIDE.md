@@ -85,12 +85,13 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 
 > 测试完记得清理：退出程序 → 删除 `%APPDATA%\com.quicktoolbox.desktop`（会清空测试数据）→ 重新启动一次生成干净数据。
 
-- [ ] 启动后进程常驻托盘，**主窗口尚未创建**（`tauri.conf.json` 的 `windows` 为空，首次呼出时才创建）；无 WebView2 进程，单进程 WS ≈ 15 MB / Private ≈ 3.4 MB
+- [ ] 手动双击启动（快捷方式 / exe，无参数）：**主窗口自动弹出并聚焦**，首页正常显示；隐藏后进程常驻托盘、约 3.2s 后释放 WebView（无 WebView2 进程，单进程 WS ≈ 15 MB / Private ≈ 3.4 MB），再次双击或双击 Ctrl 可重新呼出
+- [ ] 开机自启静默启动（`quick-toolbox.exe --autostart`）：**不弹出窗口**，仅托盘图标与单进程（无 WebView2 进程）；此时再次双击 exe 会通过单实例回调弹出主窗口
 - [ ] 复制一段新文字，约 1.5 秒内写入 `data.json`（注意：与当前剪贴板相同的内容会被去重跳过；冷启动后等 ≥ 5 秒再测，避免把启动瞬间剪贴板当基线）
 - [ ] 连按两下 `Ctrl`（间隔 160ms 左右）呼出主面板；焦点在面板内时再双击 `Ctrl` 可隐藏；隐藏约 3.2s 后窗口被销毁、WebView2 进程退出，再双击可重新创建呼出（释放后单进程 WS ≈ 28 MB / Private ≈ 7 MB）
 - [ ] 连按 `Ctrl+A` 两次不会误触呼出（中间按了其它键应取消双击计数）
 - [ ] 设置：快捷键录制器可录制 `Ctrl+Alt+K` 等组合键并生效（显示「当前生效」）；预设 chips 可切回「双击 Ctrl / 双击 Alt / 双击 Shift」；组合键被占用时报可读错误且旧方式继续可用
-- [ ] 设置：勾选「开机自动启动」保存 → 注册表 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 出现 `QuickToolbox` 值（指向当前 exe）；取消勾选保存 → 值被删除；`data.json` 的 `autoStart` 同步变化
+- [ ] 设置：勾选「开机自动启动」保存 → 注册表 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 出现 `QuickToolbox` 值（`"当前 exe 路径" --autostart`）；取消勾选保存 → 值被删除；`data.json` 的 `autoStart` 同步变化；若旧版无参数值存在，启动时会按 `autoStart=true` 自动重写为带 `--autostart`
 - [ ] 设置：切换翻译引擎时显示对应配置（彩云 Token / 百度 AppID+密钥 / DeepL / 大模型预设）；条数上限、失焦隐藏、隐藏后释放界面保存后立即生效
 - [ ] 首页输入关键词：出现匹配条目 + 三个动作行；`Enter` 触发翻译并写入翻译历史；`Esc` 清空 / 收起
 - [ ] 插件市场：左侧栏心形图标或托盘「插件市场」进入；点亮「汇率转换」爱心 → toast 提示已添加，卡片保持「已在主菜单」，左侧栏与首页出现「汇率转换」，**重载页面 / 重启程序后仍保留**；点灭爱心可移出，再点可加回；「恢复默认」回到 剪贴板 / 备忘录 / 翻译 / 截屏 四个核心插件；未收藏的小工具仍在市场中可随时加回
@@ -118,8 +119,9 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 ## 7. 真机复测 / 自动化注意点
 
 - 用 PowerShell 模拟鼠标、截屏前必须先调用 `SetProcessDPIAware()`；高分屏（如 3840×2160 @ 200% 缩放）不声明会坐标偏差 2 倍
-- 主窗口逻辑尺寸 920×620（物理 1848×1252），屏幕居中；首次呼出前 `FindWindow("Tauri Window","QuickToolbox")` 找不到窗口属正常；文字便签窗默认逻辑 360×260，图片置顶窗按原图显示尺寸 1:1（最小 16×16）
+- 主窗口逻辑尺寸 920×620（物理 1848×1252），屏幕居中；手动启动时窗口在约 1–2 秒内创建，开机自启（`--autostart`）或首次呼出前 `FindWindow("Tauri Window","QuickToolbox")` 找不到窗口属正常；文字便签窗默认逻辑 360×260，图片置顶窗按原图显示尺寸 1:1（最小 16×16）
 - 主窗口由 Rust 动态创建（`MAIN_LABEL = "main"`），隐藏释放后再次呼出会重建；`tauri.conf.json` 里不要重新加静态窗口，否则会破坏低内存模式
+- 启动显示策略（v0.8.2）：`setup` 末尾用 `launched_by_autostart(std::env::args())` 判断 `--autostart`；无参数（手动双击）调用 `show_main()`；开机自启注册参数由 `tauri_plugin_autostart::init(..., Some(vec![AUTOSTART_ARG]))` 写入。自动化首启 CDP 时只启动一次 exe 即可，窗口会自动弹出（旧版需启动两次）
 - 默认呼出方式是「双击 Ctrl」（`GetAsyncKeyState` 15ms 轮询）；自动化时 `keybd_event` 需保持按下 ≥ 45ms 再抬起，两次点击间隔约 160ms 最稳。不要用瞬时按下+抬起模拟（可能短于轮询周期）
 - 若测试机装有 uTools，`Alt+Space` 可能被其占用，不要在测试里假设 `Alt+Space` 是本程序快捷键
 - 结束进程不要用 `taskkill` / `Stop-Process`（可能挂起）；优先 `$p.Kill()`，若 `.Kill()` 也超时（截屏覆盖层 / WebView2 退出慢时偶尔出现）改用 Win32 `OpenProcess + TerminateProcess` 强杀 PID
@@ -149,6 +151,8 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 | 隐藏释放窗口后整个程序退出 | 销毁最后一个窗口触发默认退出 | 保留 `RunEvent::ExitRequested` 中的 `prevent_exit()`（仅在 `code.is_none()` 时）；退出走 `app.exit(0)` |
 | 首次呼出瞬间就被失焦隐藏 | 新窗口尚未拿到前台焦点 | 保留 `LAST_SHOW_MS` + `mark_shown()` 的 600ms 失焦宽限 |
 | 首次构建后找不到主窗口声明 | 已改为按需创建 | 主窗口只在 `create_main_window()` 中动态创建，`tauri.conf.json` 的 `windows` 保持 `[]` |
+| 双击打开应用只出现托盘小图标、窗口不弹出（v0.8.1 及更早） | `setup` 从不调用 `show_main`，单实例回调只在第二个实例时触发；手动首启没有第二次回调，窗口不会创建 | 自启注册带 `--autostart`；`setup` 末尾对手动启动（无该参数）显式 `show_main()`，自启保持静默；见 v0.8.2 |
+| 旧版升级后开机登录误弹主窗口 | 旧 Run 注册表值不带 `--autostart`，被当作手动启动 | 启动时若 `settings.autoStart=true` 调用 `app.autolaunch().enable()` 重写 Run 项为带参数的新命令行 |
 | NSIS 打包偶发 `拒绝访问 (os error 5)` | 杀毒 / 文件占用瞬时冲突 | 重试一次 `tauri:build` 即可 |
 | 截屏第二次按热键又开一层 / 主面板莫名被隐藏 / 覆盖层卡住 | 新会话线程开头调用 `cleanup_session` 把 `CAPTURING` 提前复位，导致第二次热键被当成全新截屏并发重入，`shot-overlay-0` label 冲突创建失败 | 新会话开始只调用 `clear_session_cache()` 释放旧内存帧；不要动 `CAPTURING`，取消 / 关闭时才 `cleanup_session(..., true)` |
 | 文字工具输入框一出现就消失，Enter 把覆盖层复制关闭 | `pointerdown` 里创建并 `focus()` 输入框，同一次点击的 mousedown 默认焦点切换在 pointerup/click 时把焦点抢回画布触发 `blur → commitText` | 在 `pointerup` 里（本次点击焦点稳定后）再 `openTextEditor()` 并 `nextTick + 80ms` 兜底聚焦；输入框 `@pointerdown.stop` |
@@ -184,6 +188,6 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - 汇率转换：无需 API Key，后端内存缓存 `HashMap<base, (Instant, CurrencyRates)>`（10 分钟 TTL，进程退出清空）；前端 `localStorage` 键 `qt-currency-rates-v1`（最近 8 个基准货币，单条含 `base / rates / updatedAt / fetchedAt / provider / cached / stale`）与 `qt-currency-history`（最近 8 条换算记录）；数据源为 `https://open.er-api.com/v6/latest/{BASE}`、`https://api.frankfurter.app/latest?from={BASE}`、`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/{base}.json`，仅基准货币代码随 URL 发出，金额与换算历史不会离开本机
 - 截屏缓存（v0.6.1 起）：冻结帧以快速 PNG（fdeflate Fast + Up 滤波）常驻 `ShotSession.frames` 内存，经 `qtshot://<token>/mon<idx>.png` 回传，不再写 `%TEMP%\quicktoolbox-shot`；会话结束 / 取消时随 `SESSION` 释放。若旧版本残留过 `%TEMP%\quicktoolbox-shot`，可直接删除
 - 截屏默认保存目录：系统「图片」目录下的 `QuickToolbox\Screenshots`（若存在 `D:\QuickToolbox` 便携目录则优先其 `Screenshots` 子目录；可用 `QUICKTOOLBOX_SCREENSHOT_DIR` 指定；文件名 `QuickShot_YYYYMMDD_HHMMSS.png`，可在工作台「打开目录」）
-- 开机自启注册表：`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 值名 `QuickToolbox`（值与 `data.json` 的 `autoStart` 应保持一致；测试时先备份用户真实数据目录）
+- 开机自启注册表：`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 值名 `QuickToolbox`，值为 `"<exe 路径>" --autostart`（与 `data.json` 的 `autoStart` 应保持一致；测试时先备份用户真实数据目录）
 - 重置数据：退出程序后删除整个数据目录即可
 - 查看/修改数据前先退出程序，避免内存数据覆盖文件（程序退出时会原子写回）

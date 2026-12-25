@@ -2,6 +2,19 @@
 
 本文件记录 QuickToolbox 每个版本的变更。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)：`主版本.次版本.修订号`。
 
+## [0.8.2] - 2026-12-25
+
+「启动弹出窗口」修复版本：修复手动双击启动应用时主窗口不弹出、直接隐藏到系统托盘小图标的问题。
+
+### 修复
+
+- **根因**：应用为实现低内存启动，在 `setup` 中从不创建窗口，只有单实例回调（第二次启动）或快捷键 / 托盘才调用 `show_main`；而手动双击可执行文件属于「第一次启动」，`tauri-plugin-single-instance` 的回调不会在首实例触发，因此窗口永远不会弹出，只留下托盘图标。
+- **修复**：
+  - 开机自启注册参数改为 `--autostart`（`tauri_plugin_autostart::init(..., Some(vec!["--autostart"]))`），在 `setup` 末尾通过 `launched_by_autostart(std::env::args())` 区分启动来源：**手动双击启动直接 `show_main()` 弹出主窗口**；**开机自启（带 `--autostart`）仍静默驻留托盘，不创建 WebView，保持零窗口低内存启动**。
+  - 兼容旧版注册表：当 `settings.autoStart = true` 时启动后自动重写 `HKCU\...\Run\QuickToolbox` 为带 `--autostart` 的新命令行，避免升级后开机登录时误弹窗口。
+  - 保留既有行为：窗口隐藏约 3.2 秒后释放 WebView 内存；应用已在托盘时再次双击仍通过单实例回调弹出主面板。
+- **测试**：新增 `launched_by_autostart` 参数判定单测 2 个（共 27 个 Rust 单测）；真机验证「无参数启动 → 主窗口可见且 WebView 正常」「`--autostart` 启动 → 仅托盘、无 WebView 进程」「托盘静默状态下再次双击 → 弹出主窗口」「注册表值已迁移为带 `--autostart`」。
+
 ## [0.8.1] - 2026-12-25
 
 「主菜单收藏」修复版本：修复 **汇率转换** 等新插件无法加入主菜单的问题。

@@ -83,6 +83,12 @@
 - [x] **远程中转验证**：PC + 本地 Node 中转站 31/31（链接 / 文字 / 2.3 MB 中文名 PNG 上传 → 收件箱、逐字节一致、远端清理、无重复、UI 二维码与停用、刷新二维码换房后轮询继续服务新房间、错误密钥、清除密钥）；无头 Chrome 390×844 手机页 8/8（有效状态、无横向溢出、链接发送、文件上传进度与已送达、零 JS 异常）；新增脱敏手机页截图 `quickshare-relay-mobile.png`
 - [x] 文档：README / README.zh-CN / ARCHITECTURE / DEV_GUIDE / CHANGELOG / `relay/README.md` 同步，版本 0.7.0
 
+## v0.8.2 — 启动弹出主窗口修复 ✅（2026-12-25）
+
+- [x] **根因**：`setup` 从不调用 `show_main`，单实例回调只在第二个实例时触发，手动双击首启时窗口不会创建
+- [x] **修复**：开机自启注册参数改为 `--autostart`；`setup` 末尾对手动启动（无该参数）调用 `show_main()` 弹出主窗口；自启仍静默驻留托盘、不创建 WebView；`settings.autoStart=true` 时启动自动重写旧 Run 注册表值
+- [x] **验证**：27 个 Rust 单测全过；真机验证「无参数启动 → 主窗口可见 + WebView 正常」「`--autostart` → 仅托盘无 WebView」「静默驻留时再次双击 → 弹出主窗口」「注册表值迁移为带 `--autostart`」
+
 ## v0.8.1 — 主菜单收藏修复 ✅（2026-12-25）
 
 - [x] **根因**：`update_settings` 硬编码 `KNOWN_PLUGINS` 白名单遗漏了 v0.8.0 新增的 `currency`，导致在插件市场点亮「汇率转换」爱心后，后端返回的 `favoritePlugins` 把它静默丢弃
