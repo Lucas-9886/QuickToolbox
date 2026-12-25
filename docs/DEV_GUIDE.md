@@ -112,6 +112,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - [ ] 截屏设置：设置 → 截屏 分组显示当前键帽与生效键；预设切换（如 F1）保存后新热键立即生效、旧热键失效、`activeShotHotkey` 同步；「关闭」后仅面板/托盘可用；截屏热键与主面板热键相同时拒绝保存并提示
 - [ ] 快传：插件市场点亮「快传」爱心 → 打开 → 开启局域网快传；显示主局域网地址、二维码 SVG、6 位配对码、配对链接；同 Wi-Fi 手机扫码（或打开配对链接）自动配对；或手机输入 6 位配对码 → 电脑端允许；手机发送链接/文字/多张图片/文件，电脑端实时出现并可复制（进剪贴板历史）、灯箱缩放、另存、存备忘录、置顶、筛选、清空已读（保留置顶）；电脑发送文字/文件到手机「电脑发来」可打开/复制/下载/内联看图；停止/重新开启服务后已配对设备保留；重启程序自动恢复服务；Windows 防火墙勾选专用网络
 - [ ] 快传远程中转：本地调试可运行 `node relay/dev-server.mjs --port 17999 --key my-secret`；快传左栏切到「远程中转」，填 `http://127.0.0.1:17999` 与 `my-secret` 保存 → 自动生成 24 小时二维码 + 中转域名行；手机（任意网络）扫码上传链接、文字与 2 MB 以上图片 → 电脑端约 1–2 秒内进入同一收件箱、来源显示「远程中转」、图片可灯箱预览；本地中转站内存桶中条目与 blob 被立即删除、仅余 `room.json`；点「刷新二维码」旧房间被删并生成新链接；点「停用」/停止快传后远端房间立即删除；错误访问密钥有可读提示；界面不显示已保存的访问密钥明文；`relay/README.md` 的 Cloudflare 部署步骤在真实账号上按需复测（R2 绑定变量名必须为 `BUCKET`，可选 Secret `RELAY_KEY`，定时清理 Cron `0 * * * *`）
+- [ ] 汇率转换：插件市场点亮「汇率转换」爱心 → 打开即显示 **人民币 → 美元**、金额 `1` 与实时结果；金额输入 / 快捷金额（1、100、1,000、10,000、100,000）即时换算；点击中间按钮互换后结果重算，再互换回来；打开基准 / 目标货币选择器可用中文名、代码或英文名搜索，目标选择器禁用当前基准与回退源缺失货币；点击热门货币行设为兑换目标；`Enter` 或「复制结果」复制数字并写入「最近换算」，点击历史记录恢复货币对与金额；「刷新」成功后提示「汇率已更新」；断网 / 接口不可用时展示最近缓存并出现「离线缓存」提示；汇率条显示来源与更新时间；32 种货币均可用
 - [ ] 失焦自动隐藏生效（窗口失焦后约 150ms 隐藏；刚呼出后的 600ms 宽限内不会误藏）
 
 ## 7. 真机复测 / 自动化注意点
@@ -132,6 +133,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - 快传自动化：可给进程设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`，再启动一次 exe 触发单实例 `show_main` 后即可用 CDP 驱动真实 WebView2 界面（读 DOM、点击、截图）；手机端可直接用无头 Chrome/Edge 打开 `http://127.0.0.1:17890/` 并用 CDP `DOM.setFileInputFiles` 驱动文件上传；测试前备份用户数据并清理 `D:\QuickToolbox\QuickShare`（或设置 `QUICKTOOLBOX_QUICKSHARE_DIR` 指向临时目录），结束时恢复 `data.json` 并删除测试生成的 `QuickShare` 文件
 - 快传生成演示截图时，把进程环境变量 `COMPUTERNAME` 设为 `QuickPC` 并预置演示数据（设备 `iPhone 15`、收件箱 4 条、发件箱 3 条）；LAN IP 在文档截图中用图像编辑替换为示例 `192.168.1.24`（避免公开真实内网地址）
 - 截屏交互自动化：v0.7.0 起指针事件目标是 `.shot-event-layer`（全屏透明事件层，覆盖层最上层），不要向 `.shot-selection-box` / 旧 `.shot-interactive-canvas` 派发事件；CDP `Input.dispatchMouseEvent` 的坐标是覆盖层 CSS 像素（1920×1080 @200% 屏），截屏物理像素 / 导出尺寸需乘 `devicePixelRatio`；可查询 `.shot-mask`（4 块）、`.shot-handle`（8 个，选择工具且无标注时）、`.shot-anno-canvas`（有标注时才 `display !== none`，`width/height` = 选区物理像素）；性能探测用 rAF 统计，目标为拖动选区 p95 ≤ 8 ms 且无 >20 ms 帧
+- 汇率转换自动化：通过 CDP 打开插件市场 `.rail-btn[title="插件市场"]` → 找到包含 `.mc-name` 为「汇率转换」的 `.market-card`，点 `.mc-heart` 收藏后点 `.link-btn` 打开 `.cur-view`；在测试前清理 `localStorage` 的 `qt-currency-rates-v1` / `qt-currency-history` 并刷新，确保验证「默认 CNY → USD、金额 1」与历史为空；用 `window.__TAURI_INTERNALS__.invoke('currency_rates',{base:'CNY',force:false})` 获取后端汇率核对界面结果；测试会写入系统剪贴板（复制结果）与 `localStorage`，结束时清理这两个 key 并恢复 `%APPDATA%\com.quicktoolbox.desktop`
 - 远程中转自动化：可在测试脚本进程内 `import { createRelayServer, MemoryBucket } from "file:///D:/QuickToolbox/relay/dev-server.mjs"` 启动临时中转站（如 `127.0.0.1:17999` + `test-secret-key`），直接检查 `bucket.map` 验证条目 / blob 清理与 `room.json` 删除；通过 CDP 在 WebView2 主窗口调用 `quickshare_set_relay / quickshare_create_relay_room / quickshare_inbox` 并读取 `.qs-mode-tab / .qs-qr-relay / [data-relay-invite]` 验证界面；模拟手机上传的文本 / 链接请加随机后缀（如时间戳），因为文本/链接有 60 秒内容去重，重复内容不会生成新的收件箱条目；测试结束恢复 `%APPDATA%\com.quicktoolbox.desktop` 并删除测试生成的 `QuickShare\files\<id>.*`（保留用户真实文件）
 
 ## 8. 已知坑（踩过的）
@@ -167,6 +169,8 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 | 远程中转页面打不开 / 超时 | 中国大陆网络访问 `*.workers.dev` 不稳定或中转地址写错（含末尾查询串） | 给 Worker 绑定自定义域名并使用 `https://域名`；`normalize_relay_url` 会去掉末尾 `/`、查询串与片段；本地调试只接受 `http://127.0.0.1:<port>` 这类自建地址 |
 | 远程中转测试重复上传同一条文字/链接收不到 | 收件箱文本/链接有 60 秒内容去重，复用 `store_incoming_item(..., Some(hash))` | 测试内容加时间戳随机后缀；文件/图片没有文本去重（但同一文件重试下载会在收件箱新增一条，正常生产路径收件后立即删远端条目） |
 | 停止快传后轮询还在跑 / 房间残留 | 轮询任务需跟随 `Service.generation` 生命周期 | `start_server` 在 `set_started` 后读取 `current_generation()` 派生 `poll_loop`；`stop` / `on_server_exit` 会递增 generation、清空本地 `relay_rooms` 并异步删除远端房间；`poll_loop` 每轮及处理每条前都检查 `relay_active(generation)` 与房间仍存在 |
+| 汇率接口某个源超时 / 限流 | 免费公开源无 SLA，且单源可能缺少 TWD、RUB、AED 等货币 | 后端按 open.er-api → Frankfurter → currency-api 顺序回退，全部失败时返回内存旧缓存并标记 `stale`；前端 `localStorage` 再做一层离线兜底；目标选择器只禁用当前数据源缺失的货币并给出原因提示；不要把展示汇率用于结算 |
+| 汇率测试里复制结果后历史条数没增加 | 最近换算按 `from + to + amount` 去重，相同组合不会新增条目 | 测试用不同金额或不同货币对；历史持久化在 `localStorage['qt-currency-history']`，单独清理可重置 |
 
 ## 9. 数据与调试
 
@@ -176,6 +180,7 @@ npm run tauri:build          # 约 1~2 分钟，生成 exe 与 NSIS 安装包
 - 快传文件目录：`D:\QuickToolbox\QuickShare\files\<itemId>.<ext>`（存在 `D:\QuickToolbox` 时；否则 `%APPDATA%\com.quicktoolbox.desktop\quickshare\files`；可用 `QUICKTOOLBOX_QUICKSHARE_DIR` 覆盖）；`data.json` 里保存文件名 / 路径 / 大小 / 来源设备等元数据；删除条目或清空已读/发件箱时同步删文件
 - 快传局域网服务默认 `0.0.0.0:17890`（占用时顺延 10 个端口），仅展示私有 IPv4，优先物理 Wi-Fi / 以太网，存在物理网卡时隐藏 VMware / 虚拟网桥地址
 - 远程中转：中转站地址与密钥保存在 `data.json` 的 `quickshare.relayUrl / relayKey`；本地调试 `node relay/dev-server.mjs --port 17999 --key my-secret`（内存存储，退出清空，默认 TTL 24h / 最大 48h，单文件 50 MB、文本 256 KB、每房间 60 条）；Cloudflare 部署见 `relay/README.md`；客户端每轮约 1.2 秒轮询，过期房间返回 410 后自动从本地移除并显示错误；远端条目在收件后立即删除，刷新 / 停用 / 停止快传也会删除远端房间
+- 汇率转换：无需 API Key，后端内存缓存 `HashMap<base, (Instant, CurrencyRates)>`（10 分钟 TTL，进程退出清空）；前端 `localStorage` 键 `qt-currency-rates-v1`（最近 8 个基准货币，单条含 `base / rates / updatedAt / fetchedAt / provider / cached / stale`）与 `qt-currency-history`（最近 8 条换算记录）；数据源为 `https://open.er-api.com/v6/latest/{BASE}`、`https://api.frankfurter.app/latest?from={BASE}`、`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/{base}.json`，仅基准货币代码随 URL 发出，金额与换算历史不会离开本机
 - 截屏缓存（v0.6.1 起）：冻结帧以快速 PNG（fdeflate Fast + Up 滤波）常驻 `ShotSession.frames` 内存，经 `qtshot://<token>/mon<idx>.png` 回传，不再写 `%TEMP%\quicktoolbox-shot`；会话结束 / 取消时随 `SESSION` 释放。若旧版本残留过 `%TEMP%\quicktoolbox-shot`，可直接删除
 - 截屏默认保存目录：系统「图片」目录下的 `QuickToolbox\Screenshots`（若存在 `D:\QuickToolbox` 便携目录则优先其 `Screenshots` 子目录；可用 `QUICKTOOLBOX_SCREENSHOT_DIR` 指定；文件名 `QuickShot_YYYYMMDD_HHMMSS.png`，可在工作台「打开目录」）
 - 开机自启注册表：`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` 值名 `QuickToolbox`（值与 `data.json` 的 `autoStart` 应保持一致；测试时先备份用户真实数据目录）

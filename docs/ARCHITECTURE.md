@@ -2,7 +2,7 @@
 
 > 目标：做一个**本地优先、AI 原生可扩展的桌面小工具框架**——主框架负责启动器外壳，工具以插件形式接入。
 > 内置 4 个核心插件：剪贴板（置顶到桌面、图片灯箱）、备忘录、翻译（国内免费源优先）、高级截屏（框选标注 / 智能选窗 / 放大镜取色 / 钉桌面）；
-> 以及计算器、时间戳、编解码、JSON、密码生成 5 个离线小工具和 1 个互联插件「快传（QuickShare）」（通过插件市场按需加入主菜单）。除翻译外全部无需互联网；快传默认只在本机局域网内通信，也可主动配置自建的远程中转站（Cloudflare Worker + R2 模板见 `relay/`）支持手机移动网络收发。
+> 以及 6 个实用小工具（汇率转换默认人民币 → 美元、计算器、时间戳、编解码、JSON、密码生成）和 1 个互联插件「快传（QuickShare）」（通过插件市场按需加入主菜单）。除翻译、汇率查询与可选的远程中转外全部无需互联网；汇率查询带内存与本地缓存，断网时继续显示最近一次汇率。
 
 ## 1. 总览
 
@@ -27,6 +27,7 @@
 │   │                 命令：list / copy / copy_text / delete / clear / set_pinned …      │
 │   │                 置顶窗：create_pin_window / restore_pins / pin_* 命令            │
 │   ├─ notes.rs       命令：notes_list / note_create / note_update / note_delete …      │
+│   ├─ currency.rs    命令：currency_rates · 三源回退（open.er-api / Frankfurter / jsDelivr）· 10 分钟内存缓存 · 旧缓存兜底│
 │   ├─ translate.rs   命令：translate / translate_history_list / translate_history_clear│
 │   ├─ screenshot.rs  协议 qtshot:// · GDI 抓屏 · EnumWindows 窗口枚举 · 覆盖层/倒计时 · 动作│
 │   ├─ quickshare/    内嵌 axum 0.8 LAN HTTP（/api/v1）· 一次性二维码/配对码 · 设备令牌哈希 · 流式上传 · 远程中转（relay.rs）· 协议 qtfile:// · 22 个命令│
@@ -59,6 +60,7 @@
 │  views/MarketView.vue  插件市场（爱心收藏、恢复默认、打开）                             │
 │  components/SettingsModal.vue  快捷键录制器 / 预设 chips / 启动与性能 / 翻译引擎配置     │
 │  plugins/calculator/eval.ts  算式求值器（递归下降，首页统一搜索共用）                   │
+│  plugins/currency/CurrencyView.vue + currencies.ts  汇率转换（默认 CNY→USD · 可搜索选择器 · 离线缓存）│
 │  plugins/{timestamp,codec,json,password}  纯前端离线工具（无需后端命令）               │
 │  plugins/quickshare/QuickShareView.vue 快传工作台（配对/设备/发件箱/收件箱/图片灯箱）    │
 │  styles/global.css → base.css → theme-aurora.css → screenshot.css → clipboard-viewer.css│
@@ -184,6 +186,11 @@
 | `note_delete` | `id` | – |
 | `note_set_pinned` | `id, pinned` | – |
 
+### 汇率（`currency.rs`）
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `currency_rates` | `base: string, force?: boolean` | `CurrencyRates` | 校验基准货币为 3 位 ASCII 字母并转大写；非 `force` 时先命中 10 分钟内存缓存；否则依次请求 `open.er-api.com/v6/latest/{base}`、`api.frankfurter.app/latest?from={base}`、`cdn.jsdelivr.net/.../currencies/{base}.json`，任一成功即清洗汇率（只保留 3 位字母代码、正数有限值，并补入基准=1）并缓存；全部失败但内存有旧缓存时返回旧缓存并标记 `stale=true`。`CurrencyRates { base, rates, updatedAt, fetchedAt, provider, cached, stale }` 由前端 `api.currencyRates()` 封装；前端另有 `localStorage` 缓存最近 8 个基准货币与最近 8 条换算记录（`qt-currency-rates-v1` / `qt-currency-history`），并展示离线缓存状态。 |
+
 ### 翻译
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -294,10 +301,11 @@
 20. **局域网快传（v0.6.0）**：采用「内嵌 HTTP 服务 + 手机免安装单页网页」而不是让手机安装 App 或经过云端：后端在 Tauri 的 tokio 运行时内用 `axum::serve(...).with_graceful_shutdown` 启动，和桌面应用共享同一份 `Store`（`AppState.quickshare: Service` 管理运行状态/配对凭据/待确认请求），因此收件即落盘并广播事件，无需额外进程或端口转发。手机端是 `include_str!` 进二进制的单文件 `mobile.html`，零外部资源、纯原生 JS 与同样本源的 `/api/v1` 通信（不开放 CORS）。配对安全模型：二维码令牌一次性（120s）+ 6 位配对码需电脑端确认，每设备 64 位随机令牌仅在配对成功时返回给手机、电脑只存 SHA-256 哈希并用常量时间比较；失败尝试 60 秒窗口内限 8 次。上传走 axum `Request::into_body()` 逐帧写盘，边收边校验 50 MB 上限，`.part` 完成后重命名，避免内存峰值与大文件阻塞。图片预览走独立 `qtfile` 自定义协议，只暴露图片条目。默认文件目录优先 `D:\QuickToolbox\QuickShare`（与截屏保存目录同一策略，避免占满 C 盘），可用环境变量覆盖。
 21. **置顶图片窗 1:1 纯图与截屏热路径优化（v0.6.1）**：`fit_image_pin_size` 用主屏 `scale_factor` 把图片物理像素换算成逻辑窗口尺寸（`ceil(px / scale)`，超屏等比缩进屏内），使 200% 屏上 1000×600 截屏对应 500×300 逻辑窗，屏幕上与截屏原区域逐像素同大。`PinView.vue` 以 `naturalWidth / devicePixelRatio` 作为 `imgSize` 传给 `useImageViewer`，因此初始 fit=1 即显示 100%，窗口内只有图片（无标题栏 / 边框 / 画布），控制条与缩放条用绝对定位 + 悬停显示；文字便签保留原标题栏。`restore_pins` 自动把旧 ≤420×340 的图片置顶迁移到 1:1。截屏覆盖层：后端冻结帧内存快速 PNG + 按动作解码（save 不解码、pin 只读 PNG 头）；前端 `pointermove` 与 `redraw` 用 rAF 合并、缓存布局 rect、放大镜用单次 `drawImage` 最近邻放大替代 225 次 `fillRect`、去除路径阴影，鼠标热路径不再逐事件强制同步布局。
 22. **截屏分层渲染与远程中转（v0.7.0）**：v0.6.1 的覆盖层在每次拖动选区时仍重绘整块 4K 透明交互 canvas 并重算边框/手柄/蒙版，实测把合成拖到 ~30 ms/帧；v0.7.0 将其拆为「静态 base canvas（永不参与交互）+ DOM 浮层（悬停窗口 / 四块暗化 / 选区框 / 8 手柄）+ 选区大小的局部标注画布 + 全屏透明事件层」，标签/放大镜改用 `translate3d`，拖动选区与标注绘制实测均 144 fps（空闲 139.6 fps）。远程中转不改变局域网默认路径，而是把「手机 → 中转站 → 电脑轮询下载」封装为可配置的第二传输模式：中转站协议与 QuickToolbox 客户端解耦（任意实现 `relay/README.md` 中 API 的服务都可替换 Cloudflare Worker），客户端轮询任务绑定 `Service.generation` 生命周期，收件复用原有收件箱/存储/通知路径，因此 UI、去重、剪贴板与备忘录联动零重复实现。
+23. **汇率转换的多源回退与双层缓存（v0.8.0）**：汇率是易波动、无状态且对时延敏感的数据，因此不在前端直接 `fetch`，而由 Rust 后端统一请求三家免 Key 免费源（避免 WebView CORS 差异并复用连接），逐个失败才回退；解析函数全部纯函数化便于单测，响应统一清洗（非法代码 / 非正数丢弃、基准=1）。后端按基准货币缓存 10 分钟并支持 `force` 强制刷新与旧缓存 `stale` 兜底；前端再用 `localStorage` 缓存最近 8 个基准货币（10 分钟内直接命中，过期先展示旧值后台刷新）与最近 8 条换算记录，实现进程重启后的离线可用。默认 `from=CNY / to=USD / amount=1` 写死在视图初始状态，后续选择只在当前会话内生效，保证每次打开都符合「默认展示人民币转美元」的约定。
 
 ## 7. 插件机制：如何新增一个插件
 
-当前插件为**单注册表驱动 + 本地插件市场收藏**（视图组件与元数据一起登记在 `PLUGINS`，编译进同一个小体积前端包，本地即用、零加载开销；市场不联网，爱心收藏写入 `settings.favoritePlugins`，首页与侧栏只展示收藏项，未收藏的留在市场随时可加回）。共 10 个内置插件（core 4：剪贴板 / 备忘录 / 翻译 / 截屏；tool 5：计算器 / 时间戳 / 编解码 / JSON / 密码；network 1：快传），`PluginGroup = "core" | "tool" | "network"`，`DEFAULT_FAVORITES = ["clipboard","notes","translator","screenshot"]`；`ToolPluginId` 与 `RegisteredPlugin` 均由 `PLUGINS` 自动推导。
+当前插件为**单注册表驱动 + 本地插件市场收藏**（视图组件与元数据一起登记在 `PLUGINS`，编译进同一个小体积前端包，本地即用、零加载开销；市场不联网，爱心收藏写入 `settings.favoritePlugins`，首页与侧栏只展示收藏项，未收藏的留在市场随时可加回）。共 11 个内置插件（core 4：剪贴板 / 备忘录 / 翻译 / 截屏；tool 6：汇率转换 / 计算器 / 时间戳 / 编解码 / JSON / 密码；network 1：快传），`PluginGroup = "core" | "tool" | "network"`，`GROUP_META.tool` 标题为「实用小工具」（含需要联网的汇率转换），`DEFAULT_FAVORITES = ["clipboard","notes","translator","screenshot"]`；`ToolPluginId` 与 `RegisteredPlugin` 均由 `PLUGINS` 自动推导。
 
 **纯前端插件的接入只有两步：**
 
@@ -318,8 +326,8 @@
 ## 8. 质量保障
 
 - `npm run typecheck`：`vue-tsc --noEmit`，`strict` + `noUnusedLocals` + `noUnusedParameters`
-- `cargo test`（`src-tauri`）：19 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析），`quickshare::tests` 5 个（文件名清洗与路径穿越、MIME/图片识别、链接/文字分类与 URL 校验、列表裁剪保留置顶并回收孤儿文件、令牌随机性与常量时间比较），`quickshare::relay::tests` 1 个（中转站地址规范化与非法协议/凭据拒绝），`clipboard::tests` 1 个（图片置顶 1:1 逻辑尺寸与超屏约束）
-- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到默认目录、延时倒计时与 Esc 取消）；**v0.5.0 剪贴板体验**（列表 ↑↓/空格/Enter/Ctrl+1~9/Ctrl+D/Delete/Ctrl+F、文本全文预览、灯箱滚轮指针锚点缩放 89%→168%、拖动边界平移、适应↔1:1、多图切换、置顶图片窗滚轮 41%→77%、放大拖动平移、适应态拖动整窗、8 向把手 746×535→626×445 后自动重适应 32%、重启恢复、双击切换）；**v0.6.0 快传全链路**（PC 端 WebView2 远程调试 + HTTP 安全/上传/下载 + 无头 Chromium 模拟手机 + 一次性配对链接 + 重启自动恢复，详见 `CHANGELOG.md` 0.6.0）；**v0.6.1 置顶与截屏性能**（截屏 500×300 CSS 选区 → 置顶窗 500×300 逻辑 / 1000×600 物理像素 1:1 贴齐无标题栏、hover 控制条、剪贴板图片置顶同样 1:1、矩形标注 + Ctrl+Z、放大镜、Ctrl+C 入历史；冷/热截屏打开 653→362 ms / 447→249 ms）；**v0.7.0 截屏分层与远程中转**（框选拖动 31→144 fps；27 项覆盖层回归含 DOM 蒙版/8 手柄/移动缩放/局部标注画布/文字/置顶导出像素采样/Ctrl+C 入历史；远程中转 31 项链路含 2.3 MB 图片逐字节下载、远端条目与 blob 清理、PC 端远程页签 / 刷新换房 / 停用、换房后轮询继续收件、错误密钥提示；无头 Chrome 390×844 手机上传页 8 项含链接发送与文件上传「已送达」）
+- `cargo test`（`src-tauri`）：24 个用例 —— `store.rs` 7 个（摘要折叠截断、文本去重置顶、收藏保留 + 图片孤儿回收、翻译历史去重截断、存储往返与默认设置、默认收藏插件、损坏回退），`currency.rs` 5 个（货币代码校验、open.er-api / Frankfurter / currency-api 解析与异常分支、空汇率拒绝），`translate.rs` 5 个（语种检测、彩云方向与响应解析、百度签名与响应解析），`quickshare::tests` 5 个（文件名清洗与路径穿越、MIME/图片识别、链接/文字分类与 URL 校验、列表裁剪保留置顶并回收孤儿文件、令牌随机性与常量时间比较），`quickshare::relay::tests` 1 个（中转站地址规范化与非法协议/凭据拒绝），`clipboard::tests` 1 个（图片置顶 1:1 逻辑尺寸与超屏约束）
+- 真机验收覆盖：双击 Ctrl 开关 / 内存释放 / 再次重建、快捷键录制与组合键切换、开机自启注册表同步、插件市场爱心收藏与恢复默认、剪贴板图片记录与灯箱预览、彩云小译默认翻译、首页算式即时计算、新工具视图；**v0.4.0 截屏全链路**（热键开/关/再开、窗口悬停识别与单击选窗、框选/手柄缩放/移动、放大镜 HEX、八种标注、调色盘与粗细、撤销重做、Enter 复制入历史、Ctrl+P 置顶、Ctrl+S 居中另存到默认目录、延时倒计时与 Esc 取消）；**v0.5.0 剪贴板体验**（列表 ↑↓/空格/Enter/Ctrl+1~9/Ctrl+D/Delete/Ctrl+F、文本全文预览、灯箱滚轮指针锚点缩放 89%→168%、拖动边界平移、适应↔1:1、多图切换、置顶图片窗滚轮 41%→77%、放大拖动平移、适应态拖动整窗、8 向把手 746×535→626×445 后自动重适应 32%、重启恢复、双击切换）；**v0.6.0 快传全链路**（PC 端 WebView2 远程调试 + HTTP 安全/上传/下载 + 无头 Chromium 模拟手机 + 一次性配对链接 + 重启自动恢复，详见 `CHANGELOG.md` 0.6.0）；**v0.6.1 置顶与截屏性能**（截屏 500×300 CSS 选区 → 置顶窗 500×300 逻辑 / 1000×600 物理像素 1:1 贴齐无标题栏、hover 控制条、剪贴板图片置顶同样 1:1、矩形标注 + Ctrl+Z、放大镜、Ctrl+C 入历史；冷/热截屏打开 653→362 ms / 447→249 ms）；**v0.7.0 截屏分层与远程中转**（框选拖动 31→144 fps；27 项覆盖层回归含 DOM 蒙版/8 手柄/移动缩放/局部标注画布/文字/置顶导出像素采样/Ctrl+C 入历史；远程中转 31 项链路含 2.3 MB 图片逐字节下载、远端条目与 blob 清理、PC 端远程页签 / 刷新换房 / 停用、换房后轮询继续收件、错误密钥提示；无头 Chrome 390×844 手机上传页 8 项含链接发送与文件上传「已送达」）；**v0.8.0 汇率转换**（19 项 E2E：插件市场添加并打开、默认 CNY→USD 金额 1、结果与后端一致、正反向汇率/来源/更新时间、12 个热门货币与无布局溢出、金额 100 与快捷 1,000、互换与换回、目标/基准搜索选择器、EUR 基准实时拉取、热门行切换目标、复制结果入历史与历史复用、手动刷新、localStorage 持久化、零 JS 异常）
 - 截屏相关缓存（v0.6.1 起）：冻结帧不再落盘，由 `ShotSession.frames: Vec<Vec<u8>>` 以快速 PNG（fdeflate `Fast` + 固定 `Up` 滤波）常驻内存，经 `qtshot://<token>/mon<idx>.png` 回传；会话结束随 `SESSION` 释放，无 `%TEMP%` 残留。`ShotSession` 只保存 token / frames / monitors / windows / mode / cursor_monitor。
 - 前端无任何第三方 UI / 图标 / 状态库依赖（运行时仅 `vue` + `@tauri-apps/api`）
 - Rust 侧 release 构建开启 `lto`、`codegen-units=1`、`opt-level="s"`、`strip`，减小产物体积

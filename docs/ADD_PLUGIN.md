@@ -162,7 +162,7 @@ import UuidView from "@/plugins/uuid/UuidView.vue";
   description: "基于 Web Crypto 生成标准 UUID v4，支持批量生成与一键复制，完全离线。",
   icon: "uuid",
   accent: "#60a5fa",
-  group: "tool",           // "core" (default in main menu), "tool" (offline utilities), or "network" (LAN tools)
+  group: "tool",           // "core" (default in main menu), "tool" (practical utilities), or "network" (LAN tools)
   view: UuidView,
   stat: "Web Crypto · offline",  // optional: fixed string or (stats) => string
 },
@@ -255,7 +255,7 @@ tray/global hotkey/low-memory behavior. Tools are plugins in src/plugins/<id>/ a
 in src/plugins/registry.ts with a `view` component; the shell renders them dynamically.
 
 [Task]
-Add a new plugin "<Tool Name>" (id: <kebab-case-id>) to the "tool" (offline utilities) group.
+Add a new plugin "<Tool Name>" (id: <kebab-case-id>) to the "tool" (practical utilities) group.
 
 [Requirements]
 - <1–5 bullets: input, output, core interactions, edge cases>
@@ -308,4 +308,4 @@ The current static registry is a deliberate trade-off: one tiny installer, offli
 - replace the static `view` field with a validated dynamic import + manifest schema;
 - store external plugins in their own data directory with explicit permission declarations.
 
-That is tracked in `docs/ROADMAP.md` after v0.7.0. Until then, the fastest way to add a tool is to follow this guide and submit a PR—or ask your AI coding agent to do it for you.
+That is tracked in `docs/ROADMAP.md` after v0.8.0. Until then, the fastest way to add a tool is to follow this guide and submit a PR—or ask your AI coding agent to do it for you.

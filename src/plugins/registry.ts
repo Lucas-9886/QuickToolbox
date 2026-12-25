@@ -7,6 +7,7 @@ import NotesView from "@/plugins/notes/NotesView.vue";
 import TranslateView from "@/plugins/translator/TranslateView.vue";
 import ScreenshotView from "@/plugins/screenshot/ScreenshotView.vue";
 import CalculatorView from "@/plugins/calculator/CalculatorView.vue";
+import CurrencyView from "@/plugins/currency/CurrencyView.vue";
 import TimestampView from "@/plugins/timestamp/TimestampView.vue";
 import CodecView from "@/plugins/codec/CodecView.vue";
 import JsonView from "@/plugins/json/JsonView.vue";
@@ -30,7 +31,7 @@ export interface PluginMeta {
   icon: IconName;
   /** 主色（用于卡片图标底色等） */
   accent: string;
-  /** 分组：核心插件 / 离线小工具（用于插件市场分区） */
+  /** 分组：核心插件 / 实用小工具（用于插件市场分区） */
   group: PluginGroup;
   /** 工具视图组件；主框架通过 <component :is> 动态渲染，新增工具无需改 App.vue */
   view: Component;
@@ -100,6 +101,17 @@ export const PLUGINS = definePlugins([
     stat: "支持函数与百分号",
   },
   {
+    id: "currency",
+    name: "汇率转换",
+    tagline: "人民币 ⇄ 美元 · 实时汇率",
+    description: "默认展示人民币转美元，支持 32 种常用货币实时换算、一键互换、常用金额与热门货币表，离线时自动使用最近一次汇率缓存。",
+    icon: "currency",
+    accent: "#3ddc97",
+    group: "tool",
+    view: CurrencyView,
+    stat: "默认 CNY → USD · 多源实时汇率",
+  },
+  {
     id: "timestamp",
     name: "时间戳",
     tagline: "Unix ↔ 本地时间",
@@ -167,7 +179,7 @@ export const GROUP_ORDER: PluginGroup[] = ["core", "tool", "network"];
 
 export const GROUP_META: Record<PluginGroup, { title: string; desc: string }> = {
   core: { title: "核心插件", desc: "默认加入主菜单的核心工具" },
-  tool: { title: "离线小工具", desc: "按需点亮爱心，把常用的小工具加进主菜单" },
+  tool: { title: "实用小工具", desc: "按需点亮爱心，把常用的小工具加进主菜单（汇率换算需要联网获取最新汇率）" },
   network: { title: "局域网互联", desc: "手机与电脑在同一局域网内轻量互传" },
 };
 

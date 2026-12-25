@@ -2,6 +2,38 @@
 
 本文件记录 QuickToolbox 每个版本的变更。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)：`主版本.次版本.修订号`。
 
+## [0.8.0] - 2026-12-25
+
+「汇率转换」版本：新增实用小工具插件 **汇率转换（Currency）**，默认展示 **人民币 → 美元**，支持 32 种常用货币、实时多源汇率、一键互换、常用金额、热门货币表与最近换算历史。
+
+### 新增 · 汇率转换插件
+
+- **后端多源汇率模块（`src-tauri/src/currency.rs`）**
+  - 新命令 `currency_rates(base, force?)`：校验 3 位货币代码（去空白、转大写，仅 ASCII 字母），返回 `CurrencyRates { base, rates, updatedAt, fetchedAt, provider, cached, stale }`。
+  - **三个免 API Key 免费源自动回退**：`open.er-api.com` → `api.frankfurter.app`（欧洲央行日更）→ `currency-api`（jsDelivr CDN）。32 种内置货币均被 `open.er-api.com` 与 `currency-api` 覆盖；Frankfurter 覆盖 25/32，缺失货币在前端目标选择器中自动禁用。
+  - 结果按基准货币在内存缓存 **10 分钟**（`force=true` 强制刷新）；所有源失败但内存存在旧缓存时返回旧缓存并标记 `stale=true`，不会因断网直接报错。
+  - 清洗响应：过滤非 3 位字母代码、非正数 / 非有限值汇率，并保证基准货币自身汇率为 `1`；网络请求 5s 连接超时 / 10s 总超时。
+  - 新增 5 个纯函数单元测试：货币代码校验、三个源的成功 / 失败 / 基准不一致 / 非法值解析、空汇率拒绝。
+- **PC 端插件界面（`src/plugins/currency/CurrencyView.vue` + `currencies.ts`）**
+  - 默认状态：`CNY → USD`、金额 `1`，打开即自动聚焦金额输入框并请求实时汇率；大号等宽数字展示结果与货币单位。
+  - 32 种货币元数据（中文名、英文名、符号、稳定配色徽章）；自绘可搜索选择器：支持代码 / 中英文名 / 符号过滤，目标选择器实时预览 `1 基准货币 = ?` 汇率并禁用同币种与回退源缺失货币，`Esc` 或点击遮罩关闭。
+  - 一键互换（带 180° 悬停反馈）、常用金额快捷条（1 / 100 / 1,000 / 10,000 / 100,000）、12 个热门货币双列列表（点击设为兑换目标，高亮当前目标）。
+  - 汇率状态条：直接汇率 + 反向汇率 + 来源徽章（ExchangeRate-API / Frankfurter · ECB / Currency-API）+ 更新时间 + 绿色 / 脉冲 / 琥珀（离线缓存）/ 红色状态点；支持复制当前汇率与手动刷新；数据源不支持当前目标货币时显示明确提示。
+  - `Enter` 或「复制结果」复制纯数字结果并计入「最近换算」（最多 8 条，本地 `localStorage` 持久化，点击记录恢复货币对与金额，可一键清空）；金额输入自动清洗千分位 / 非法字符、最多 4 位小数。
+  - 离线兜底：前端 `localStorage` 缓存最近 8 个基准货币汇率表（10 分钟内直接复用，过期先展示随后后台刷新）；刷新失败时保留旧汇率并显示「离线缓存」提示与告警；金额输入永远本地计算，不发送到任何服务器。
+  - 响应式 Aurora Glass 样式：极光玻璃主卡、玻璃拟态选择器浮层、结果薄荷绿高亮；920×620 窗口内无滚动溢出，窄屏自动纵向堆叠。
+- **框架与体验**
+  - 插件注册表新增 `currency` 项（图标新增 `currency` 圆环 ¥ 符号）；`GROUP_META.tool.title` 从「离线小工具」更名为「实用小工具」，描述注明部分工具（汇率换算）需要联网。
+  - `api.ts` 新增 `currencyRates(base, force?)`；`types.ts` 新增 `CurrencyRates`；`lib.rs` 注册 `currency` 模块与 `currency_rates` 命令。
+  - 新增脱敏演示截图 `docs/screenshots/currency.png`。
+
+### 测试与验证
+
+- `.\scripts\check.ps1` 通过（`vue-tsc --noEmit`、Vite 构建、`cargo test --lib` **24/24**，新增 5 个汇率单元测试）。
+- WebView2 端到端验证 **19/19** 通过：从插件市场点亮「汇率转换」爱心并打开；默认 `CNY → USD`、金额 `1`，结果与后端 `currency_rates` 一致；汇率条包含正反向汇率、来源与更新时间；12 个热门货币渲染且无布局溢出；输入 `100` 与快捷金额 `1,000` 换算正确；互换至 `USD → CNY` 再换回；目标选择器搜索「日元」→ `JPY`、基准选择器搜索「欧元」→ `EUR` 并实际拉取 EUR 基准汇率；点击热门货币行切换目标；复制结果写入最近换算并格式化千分位，点击历史恢复货币对与金额；手动刷新成功；localStorage 缓存与历史持久化；全程零 JS 异常。
+- 覆盖度核对：32 种货币在 `open.er-api.com` 与 `currency-api` 均无缺失（缺失 0），`Frankfurter` 缺失 `CNY / TWD / RUB / AED / MOP / VND / SAR` 时由目标选择器禁用。
+- 文档：README / README.zh-CN、ARCHITECTURE、DEV_GUIDE、ROADMAP 同步更新。
+
 ## [0.7.0] - 2026-12-20
 
 「丝滑截屏 + 远程快传」版本：定位并根治了截屏框选卡顿（拖动选区 31→144 fps，与空闲一致）；同时为快传新增 **远程中转模式**，手机在移动网络 / 外网也能通过自建中转站（Cloudflare Worker + R2 单文件模板，或本地 Node 调试服务器）把链接、文字、图片与文件发到电脑。

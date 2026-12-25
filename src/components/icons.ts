@@ -24,6 +24,7 @@ export type IconName =
   | "clock"
   | "alert"
   | "calculator"
+  | "currency"
   | "code"
   | "braces"
   | "key"
@@ -84,6 +85,8 @@ export const ICON_PATHS: Record<IconName, string> = {
   alert: '<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5v.2"/>',
   calculator:
     '<rect x="5" y="3.5" width="14" height="17" rx="2.4"/><rect x="8" y="6.5" width="8" height="3" rx="0.8"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/>',
+  currency:
+    '<circle cx="12" cy="12" r="8.5"/><path d="M8.4 8.3L12 12.3l3.6-4M12 12.3v4.8M8.8 12.6h6.4M8.8 15h6.4"/>',
   code: '<path d="M8.5 8L4 12l4.5 4M15.5 8L20 12l-4.5 4M13.6 5l-3.2 14"/>',
   braces:
     '<path d="M8.5 4C6.8 4 6.2 5 6.2 6.8v2.1c0 1.2-.7 1.9-2 2.2v1.8c1.3.3 2 1 2 2.2v2.1c0 1.8.6 2.8 2.3 2.8"/><path d="M15.5 4c1.7 0 2.3 1 2.3 2.8v2.1c0 1.2.7 1.9 2 2.2v1.8c-1.3.3-2 1-2 2.2v2.1c0 1.8-.6 2.8-2.3 2.8"/>',

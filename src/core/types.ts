@@ -108,6 +108,16 @@ export interface TranslateHistoryItem {
   createdAt: number;
 }
 
+export interface CurrencyRates {
+  base: string;
+  rates: Record<string, number>;
+  updatedAt: number;
+  fetchedAt: number;
+  provider: string;
+  cached: boolean;
+  stale: boolean;
+}
+
 export type ClipboardKindFilter = "all" | "text" | "image" | "pinned";
 export type TargetLang = "auto" | "zh-CN" | "en";
 

@@ -1,6 +1,7 @@
 //! QuickToolbox 主进程：窗口 / 托盘 / 全局快捷键 / 状态管理 / 命令注册
 
 pub mod clipboard;
+pub mod currency;
 pub mod notes;
 pub mod quickshare;
 pub mod screenshot;
@@ -696,6 +697,7 @@ pub fn run() {
             notes::note_update,
             notes::note_delete,
             notes::note_set_pinned,
+            currency::currency_rates,
             translate::translate,
             translate::translate_history_list,
             translate::translate_history_clear,

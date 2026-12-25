@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   ClipItem,
   ClipboardKindFilter,
+  CurrencyRates,
   Note,
   PinData,
   PinEntry,
@@ -59,6 +60,10 @@ export const api = {
   noteUpdate: (note: Note) => call<Note>("note_update", { note }),
   noteDelete: (id: string) => call<void>("note_delete", { id }),
   noteSetPinned: (id: string, pinned: boolean) => call<void>("note_set_pinned", { id, pinned }),
+
+  // ---- 汇率换算 ----
+  currencyRates: (base: string, force?: boolean) =>
+    call<CurrencyRates>("currency_rates", { base, force: force ?? false }),
 
   // ---- 翻译 ----
   translate: (text: string, from?: string | null, to?: string | null) =>
