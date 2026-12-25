@@ -31,6 +31,20 @@ pub fn default_favorite_plugins() -> Vec<String> {
     ]
 }
 
+/// 规范化主菜单收藏：去首尾空白、丢弃空 id、去重并保持顺序。
+/// 插件清单由前端注册表（`src/plugins/registry.ts`）单一维护，后端不硬编码插件 id，
+/// 这样新增插件时无需改动 Rust 端即可加入主菜单。
+pub fn sanitize_favorite_plugins(raw: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for id in raw {
+        let id = id.trim();
+        if !id.is_empty() && !out.iter().any(|x| x == id) {
+            out.push(id.to_string());
+        }
+    }
+    out
+}
+
 /// 用户设置
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
@@ -433,6 +447,22 @@ mod tests {
         assert_eq!(s.screenshot_hotkey, "Ctrl+Alt+A");
         assert!(!s.auto_start);
         assert!(s.release_on_hide);
+    }
+
+    #[test]
+    fn favorite_plugins_preserve_any_registered_plugin_id() {
+        let raw = vec![
+            " currency ".to_string(),
+            "".to_string(),
+            "clipboard".to_string(),
+            "currency".to_string(),
+            "  ".to_string(),
+            "future-plugin".to_string(),
+        ];
+        assert_eq!(
+            sanitize_favorite_plugins(&raw),
+            vec!["currency", "clipboard", "future-plugin"]
+        );
     }
 
     #[test]

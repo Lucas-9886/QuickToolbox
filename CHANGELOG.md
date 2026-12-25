@@ -2,6 +2,17 @@
 
 本文件记录 QuickToolbox 每个版本的变更。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)：`主版本.次版本.修订号`。
 
+## [0.8.1] - 2026-12-25
+
+「主菜单收藏」修复版本：修复 **汇率转换** 等新插件无法加入主菜单的问题。
+
+### 修复
+
+- **根因**：`update_settings` 在保存设置时用硬编码的 `KNOWN_PLUGINS` 白名单过滤 `favoritePlugins`，该列表漏掉了 v0.8.0 新增的 `currency`。插件市场点亮「汇率转换」爱心后虽先乐观显示为已收藏，但后端返回的 `favoritePlugins` 已把它静默丢弃，界面随即弹回「未加入主菜单」，左侧栏与首页也不会出现该工具。
+- **修复**：移除后端硬编码插件白名单，新增 `store::sanitize_favorite_plugins` 只做去首尾空白、丢弃空 id、去重并保持顺序；插件合法性与展示统一由前端 `src/plugins/registry.ts` 的 `PLUGINS` 注册表单一决定。今后新增插件只需改前端注册表，不再需要同步维护 Rust 白名单。
+- **防回归测试**：Rust 新增 `favorite_plugins_preserve_any_registered_plugin_id` 单测，验证 `currency` / `clipboard` / 未来插件 id 均会保留、空白与重复项会被清洗；端到端测试补齐「点亮爱心 → 后端设置持久化 → 左侧栏与首页出现 → 页面重载后仍保留 → 再次点击可移出」完整链路。
+- 文档同步：`ARCHITECTURE`、`DEV_GUIDE` 更新收藏校验说明与踩坑记录。
+
 ## [0.8.0] - 2026-12-25
 
 「汇率转换」版本：新增实用小工具插件 **汇率转换（Currency）**，默认展示 **人民币 → 美元**，支持 32 种常用货币、实时多源汇率、一键互换、常用金额、热门货币表与最近换算历史。

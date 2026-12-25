@@ -233,7 +233,7 @@ When a tool needs filesystem access, system APIs, network calls, or native proce
 ## 5. Review checklist for a new plugin
 
 - [ ] `npm run typecheck` produces 0 errors; `.\scripts\check.ps1` passes (frontend build + Rust tests)
-- [ ] Plugin market shows the card; toggling the heart updates the home cards and sidebar immediately; "Reset default" is unaffected (unless you intentionally changed defaults)
+- [ ] Plugin market shows the card; toggling the heart updates the home cards and sidebar immediately and the id persists in `get_settings().favoritePlugins` (reload the page to confirm it stays on — the Rust backend must not filter plugin ids), "Reset default" is unaffected (unless you intentionally changed defaults)
 - [ ] Home card copy, accent color, icon and stat badge look right; layout does not overflow with 5+ favorites
 - [ ] Keyboard accessible: every control is reachable by Tab and the main action works with Enter
 - [ ] Empty, very long, and invalid inputs produce readable inline/toast errors without crashing or freezing

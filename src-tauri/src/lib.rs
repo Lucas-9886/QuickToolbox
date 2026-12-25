@@ -530,18 +530,8 @@ fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Setting
         return Err("截屏快捷键不能与主面板呼出快捷键相同".into());
     }
 
-    // 主菜单收藏：只保留已知插件 id，去重并保持顺序
-    const KNOWN_PLUGINS: &[&str] = &[
-        "clipboard", "notes", "translator", "screenshot", "calculator", "timestamp", "codec", "json",
-        "password", "quickshare",
-    ];
-    let mut favs: Vec<String> = Vec::new();
-    for id in &settings.favorite_plugins {
-        if KNOWN_PLUGINS.contains(&id.as_str()) && !favs.contains(id) {
-            favs.push(id.clone());
-        }
-    }
-    settings.favorite_plugins = favs;
+    // 主菜单收藏：只做去空白 / 去空 / 去重；插件 id 的合法性与展示由前端 PLUGINS 注册表统一决定
+    settings.favorite_plugins = store::sanitize_favorite_plugins(&settings.favorite_plugins);
 
     let old = state.store.lock().unwrap().data.settings.clone();
 

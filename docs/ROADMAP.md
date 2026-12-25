@@ -83,6 +83,12 @@
 - [x] **远程中转验证**：PC + 本地 Node 中转站 31/31（链接 / 文字 / 2.3 MB 中文名 PNG 上传 → 收件箱、逐字节一致、远端清理、无重复、UI 二维码与停用、刷新二维码换房后轮询继续服务新房间、错误密钥、清除密钥）；无头 Chrome 390×844 手机页 8/8（有效状态、无横向溢出、链接发送、文件上传进度与已送达、零 JS 异常）；新增脱敏手机页截图 `quickshare-relay-mobile.png`
 - [x] 文档：README / README.zh-CN / ARCHITECTURE / DEV_GUIDE / CHANGELOG / `relay/README.md` 同步，版本 0.7.0
 
+## v0.8.1 — 主菜单收藏修复 ✅（2026-12-25）
+
+- [x] **根因**：`update_settings` 硬编码 `KNOWN_PLUGINS` 白名单遗漏了 v0.8.0 新增的 `currency`，导致在插件市场点亮「汇率转换」爱心后，后端返回的 `favoritePlugins` 把它静默丢弃
+- [x] **修复**：移除后端白名单，改为 `store::sanitize_favorite_plugins`（去空白 / 去空 / 去重 / 保序），插件合法性由前端 `PLUGINS` 注册表单一决定；新增 `favorite_plugins_preserve_any_registered_plugin_id` 单测
+- [x] **端到端验证**：点亮爱心 → 后端持久化包含 `currency` → 左侧栏与首页出现 → 页面重载后保留 → 再次点击可移出；25 个 Rust 单测全过
+
 ## v0.8.0 — 汇率转换 ✅（2026-12-25）
 
 - [x] **汇率后端（`currency.rs`）**：`currency_rates(base, force?)` 校验 3 位货币代码；依次回退 `open.er-api.com` → `api.frankfurter.app`（欧洲央行）→ `currency-api`（jsDelivr）；清洗非法 / 非正数汇率并补基准=1；10 分钟内存缓存、`force` 强制刷新、全部失败时返回旧缓存并标记 `stale`；5 个解析单测
