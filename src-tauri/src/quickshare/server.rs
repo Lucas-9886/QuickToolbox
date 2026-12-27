@@ -11,9 +11,9 @@
 //! - GET  / 或 /app          内嵌手机网页（单文件，无外部资源）
 
 use super::{
-    build_text_item, content_hash, ext_of, files_dir, find_device_by_token, infer_mime,
-    is_image_name, make_device, sanitize_file_name, store_incoming_item, MAX_FILE_BYTES,
-    MAX_TEXT_BYTES, MOBILE_HTML,
+    build_text_item, constant_time_eq, content_hash, ensure_stored_pair_credentials, ext_of,
+    files_dir, find_device_by_token, infer_mime, is_image_name, make_device, sanitize_file_name,
+    store_incoming_item, MAX_FILE_BYTES, MAX_TEXT_BYTES, MOBILE_HTML,
 };
 use crate::store::{new_id, now_ms, ShareDevice, ShareItem};
 use crate::AppState;
@@ -175,12 +175,20 @@ async fn pair(State(ctx): State<ServerCtx>, Json(body): Json<PairBody>) -> Respo
         raw_name
     };
     let now = now_ms();
+    let (expected_code, expected_secret) = match ensure_stored_pair_credentials(&state) {
+        Ok(creds) => creds,
+        Err(e) => return err_res(StatusCode::INTERNAL_SERVER_ERROR, "SAVE_FAILED", &e),
+    };
     match body.mode.as_str() {
         "qr" => {
             let token_in = body.token.unwrap_or_default();
-            if !state.quickshare.consume_qr(&token_in, now) {
+            if token_in.trim().is_empty() || !constant_time_eq(&expected_secret, token_in.trim()) {
                 state.quickshare.record_pair_failure();
-                return err_res(StatusCode::UNAUTHORIZED, "PAIR_TOKEN_INVALID", "二维码已过期，请在电脑端刷新后重新扫码");
+                return err_res(
+                    StatusCode::UNAUTHORIZED,
+                    "PAIR_TOKEN_INVALID",
+                    "配对链接无效或已在电脑端重置，请重新扫码",
+                );
             }
             let (device, token) = make_device(&name, platform);
             {
@@ -198,15 +206,15 @@ async fn pair(State(ctx): State<ServerCtx>, Json(body): Json<PairBody>) -> Respo
                     device_id: device.id,
                     device_name: device.name,
                     server_name: server_name(&ctx),
-                    protocol: 1,
+                    protocol: 2,
                 },
             )
         }
         "code" => {
             let code = body.code.unwrap_or_default();
-            if !state.quickshare.verify_code(&code, now) {
+            if code.trim().is_empty() || !constant_time_eq(&expected_code, code.trim()) {
                 state.quickshare.record_pair_failure();
-                return err_res(StatusCode::UNAUTHORIZED, "PAIR_CODE_INVALID", "配对码不正确或已过期，请查看电脑端当前配对码");
+                return err_res(StatusCode::UNAUTHORIZED, "PAIR_CODE_INVALID", "配对码不正确，请查看电脑端当前配对码");
             }
             match state.quickshare.create_pending(&name, platform, now) {
                 Ok(request_id) => {
@@ -255,7 +263,7 @@ async fn ping(State(ctx): State<ServerCtx>, headers: HeaderMap) -> Response {
         StatusCode::OK,
         &serde_json::json!({
             "ok": true,
-            "protocol": 1,
+            "protocol": 2,
             "serverName": server_name(&ctx),
             "deviceName": device.name,
         }),

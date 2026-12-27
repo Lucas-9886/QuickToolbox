@@ -43,6 +43,7 @@ const relayUrlInput = ref("");
 const relayKeyInput = ref("");
 const relaySaving = ref(false);
 const relayCreating = ref(false);
+const resettingPair = ref(false);
 let relayUrlSynced = false;
 
 // 图片灯箱
@@ -59,11 +60,6 @@ let pollTimer: ReturnType<typeof setInterval> | undefined;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 const unreadCount = computed(() => inbox.value.filter((i) => !i.read).length);
-const pairSecondsLeft = computed(() => {
-  const exp = status.value?.pairExpiresAt ?? 0;
-  return Math.max(0, Math.ceil((exp - nowTick.value) / 1000));
-});
-const pairProgress = computed(() => Math.min(100, Math.max(0, (pairSecondsLeft.value / 120) * 100)));
 const filteredInbox = computed(() => {
   const list = [...inbox.value].sort((a, b) => Number(b.pinned) - Number(a.pinned));
   if (filter.value === "all") return list;
@@ -112,11 +108,6 @@ function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
-function fmtSecs(s: number): string {
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${m}:${String(r).padStart(2, "0")}`;
 }
 function fmtTime(ts: number): string {
   if (!ts) return "";
@@ -197,11 +188,24 @@ async function decidePair(p: PendingPair, approve: boolean) {
 
 function copyUrl() {
   if (!status.value?.primaryUrl) return;
-  void copyWithToast(status.value.primaryUrl, "已复制访问地址");
+  void copyWithToast(status.value.primaryUrl, "已复制固定访问地址");
 }
 function copyInvite() {
   if (!status.value?.pairUrl) return;
-  void copyWithToast(status.value.pairUrl, "已复制配对链接（2 分钟内有效）");
+  void copyWithToast(status.value.pairUrl, "已复制固定配对链接（长期有效）");
+}
+async function resetPair() {
+  if (resettingPair.value) return;
+  if (!window.confirm("重置后旧二维码、旧配对链接和旧配对码立即失效；已配对设备保持连接。确定重置？")) return;
+  resettingPair.value = true;
+  try {
+    status.value = await api.quickshareResetPair();
+    toast("已重置配对二维码与配对码，已配对设备不受影响", "success");
+  } catch (e) {
+    toast(errText(e), "error");
+  } finally {
+    resettingPair.value = false;
+  }
 }
 function copyRelayLink() {
   if (!relayRoom.value?.shareUrl) return;
@@ -522,8 +526,6 @@ onMounted(async () => {
   unlisten = await listen("quickshare-changed", scheduleRefresh);
   tickTimer = setInterval(() => {
     nowTick.value = Date.now();
-    const st = status.value;
-    if (st?.running && st.pairExpiresAt && Date.now() >= st.pairExpiresAt) void refreshAll();
   }, 1000);
   pollTimer = setInterval(() => {
     if (status.value?.running) void refreshAll();
@@ -590,7 +592,7 @@ onBeforeUnmount(() => {
         开启局域网快传
       </button>
       <div class="qs-off-notes">
-        <span><Icon name="lock" :size="12" /> 二维码一次性 · 配对码需电脑确认 · 每设备独立令牌</span>
+        <span><Icon name="lock" :size="12" /> 固定域名与固定配对码 · 新设备配对需电脑确认 · 每设备独立令牌</span>
         <span><Icon name="alert" :size="12" /> 首次开启如遇 Windows 防火墙提示，请勾选「专用网络」并允许</span>
       </div>
     </div>
@@ -650,38 +652,49 @@ onBeforeUnmount(() => {
                 <div v-if="status.qrSvg" class="qs-qr" v-html="status.qrSvg" />
                 <div v-else class="qs-qr-empty">正在生成二维码…</div>
               </div>
-              <div class="qs-countdown">
-                <span>二维码 {{ fmtSecs(pairSecondsLeft) }} 后刷新</span>
-                <i class="qs-cdbar"><b :style="{ width: `${pairProgress}%` }" /></i>
+              <div class="qs-stable-tag" :class="{ fallback: !status.stableUrl }">
+                <Icon :name="status.stableUrl ? 'check' : 'alert'" :size="11" />
+                {{ status.stableUrl ? "固定二维码 · 长期有效 · 重启或换 IP 免重扫" : "固定域名不可用，当前使用局域网 IP" }}
               </div>
               <div class="qs-code-row">
                 <span class="qs-code-label">配对码</span>
-                <button class="qs-code" title="点击复制配对码" @click="copyWithToast(status.pairCode, '已复制配对码')">
+                <button class="qs-code" title="点击复制固定配对码" @click="copyWithToast(status.pairCode, '已复制固定配对码')">
                   {{ formatCode(status.pairCode) }}
                 </button>
-                <span class="qs-code-tip">手机输入后点允许</span>
-              </div>
-              <div class="qs-url-row">
-                <span class="qs-code-label">地址</span>
-                <code>{{ status.primaryUrl }}</code>
-                <button class="icon-btn" title="复制地址" @click="copyUrl"><Icon name="copy" :size="13" /></button>
-              </div>
-              <button class="qs-copy-invite" title="复制带一次性令牌的配对链接，发给手机打开即可自动配对" @click="copyInvite">
-                <Icon name="send" :size="11" />
-                复制配对链接（发给手机可直接打开）
-              </button>
-              <div v-if="status.urls.length > 1" class="qs-alt-urls">
-                <span>其他网卡</span>
                 <button
-                  v-for="u in status.urls.slice(1, 3)"
+                  class="qs-reset-pair"
+                  type="button"
+                  title="重置配对二维码与配对码（已配对设备保持连接）"
+                  :disabled="resettingPair"
+                  @click="resetPair"
+                >
+                  <Icon name="refresh" :size="10" />
+                  {{ resettingPair ? "重置中" : "重置" }}
+                </button>
+              </div>
+              <div class="qs-url-row" :title="status.primaryUrl">
+                <span class="qs-code-label">{{ status.stableUrl ? "固定地址" : "地址" }}</span>
+                <code>{{ status.primaryUrl.replace("http://", "") }}</code>
+                <button class="icon-btn" title="复制访问地址" @click="copyUrl"><Icon name="copy" :size="13" /></button>
+              </div>
+              <button class="qs-copy-invite" title="复制长期有效的配对链接，手机收藏后打开即可自动配对" @click="copyInvite">
+                <Icon name="send" :size="11" />
+                复制固定配对链接（手机收藏后长期可用）
+              </button>
+              <div v-if="status.stableUrl || status.urls.length > 1" class="qs-alt-urls">
+                <span>{{ status.stableUrl ? "IP 备用" : "其他网卡" }}</span>
+                <button
+                  v-for="u in (status.stableUrl ? status.urls.slice(0, 3) : status.urls.slice(1, 3))"
                   :key="u"
-                  title="复制这个地址"
-                  @click="copyWithToast(u, '已复制地址')"
+                  title="复制这个 IP 地址"
+                  @click="copyWithToast(u, '已复制 IP 地址')"
                 >
                   {{ u.replace("http://", "") }}
                 </button>
               </div>
-              <p class="qs-hint">同一 Wi-Fi 下扫码可直接配对；或在手机浏览器输入上方地址，再填 6 位配对码。</p>
+              <p class="qs-hint">
+                同一 Wi-Fi 扫码配对；旧码失效可点重置。<br />建议在路由器为电脑绑定固定 IP，长期连接更稳。
+              </p>
             </template>
 
             <template v-else>
@@ -1446,6 +1459,44 @@ onBeforeUnmount(() => {
   background: linear-gradient(90deg, #38bdf8, #7c8cff);
   transition: width 0.4s linear;
 }
+.qs-stable-tag {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 9px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: #86e3bd;
+}
+.qs-stable-tag svg {
+  flex: none;
+}
+.qs-stable-tag.fallback {
+  color: #f6c67a;
+}
+.qs-reset-pair {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.qs-reset-pair:hover:not(:disabled) {
+  color: #ffd0d0;
+  border-color: rgba(255, 123, 123, 0.35);
+  background: rgba(255, 123, 123, 0.1);
+}
+.qs-reset-pair:disabled {
+  opacity: 0.55;
+}
 .qs-code-row {
   display: flex;
   align-items: center;
@@ -1496,7 +1547,9 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
 }
 .qs-url-row .qs-code-label {
+  width: auto;
   padding-left: 8px;
+  white-space: nowrap;
 }
 .qs-url-row code {
   flex: 1;

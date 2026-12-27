@@ -104,7 +104,16 @@
 - [x] **验证（19/19）**：从插件市场点亮爱心并打开；默认 CNY→USD 金额 1 与后端汇率一致；金额 100 与快捷 1,000；互换与换回；目标搜索「日元」→ JPY、基准搜索「欧元」→ EUR 并实际拉取 EUR 基准；热门行设目标；复制结果写历史并复用；手动刷新；localStorage 持久化；无布局溢出、零 JS 异常；32 种货币覆盖度核对通过
 - [x] 文档与脱敏演示图 `docs/screenshots/currency.png` 同步，版本 0.8.0
 
-## v0.9.0 — 插件化与可扩展
+## v0.9.0 — 快传常连：固定域名 + 固定配对 + 自动重连 ✅（2026-12-27）
+
+- [x] **根因定位**：DHCP 换 IP 导致手机旧地址 / origin 会话失效；二维码与配对码 120s 轮换；手机页网络失败跳回配对页且 fetch 无超时
+- [x] **固定域名**：接入 `mdns-sd 0.23.1`，广播 `quicktoolbox.local` 与 `_quicktoolbox._tcp.local.`；`ShareStatus.stableUrl / primaryUrl` 优先固定域名，mDNS 不可用自动回退 IP 并提示
+- [x] **固定配对凭证**：`pairSecret` + `pairCode` 持久化于 `data.json`，二维码 / 固定配对链接 / 6 位码长期有效；新增 `quickshare_reset_pair` 与界面「重置」按钮（已配对设备不受影响）
+- [x] **手机页自动重连**：3.5 秒请求超时、保留会话并显示「重连中…」、2.5 秒轮询 + `online/visibilitychange/pageshow` 自动重试、固定链接重开先 ping 复用会话不重复新增设备
+- [x] **验证（36/36）**：mDNS 查询解析到 WLAN IP、固定链接 / 配对码配对、无头 Chrome 通过 `quicktoolbox.local` 自动配对、真实杀进程重启后同端口 / 同地址 / 同配对码恢复且手机自动「已连接」、发送与重置全链路、零 JS 异常
+- [x] 文档、演示截图与版本 0.9.0 同步
+
+## v0.10.0 — 插件化与可扩展
 
 - [ ] **数据备份与迁移**：一键导出 / 导入 data.json 与图片目录
 - [ ] **快传进阶**：iOS 快捷指令 / Android HTTP Shortcuts 一键分享模板、端到端加密选项、文本片段去重历史

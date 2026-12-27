@@ -26,6 +26,7 @@
   header p { margin:1px 0 0; font-size:12px; color:var(--dim); }
   .pill { margin-left:auto; font-size:11.5px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); color:var(--dim); background:rgba(0,0,0,.18); white-space:nowrap; }
   .pill.ok { color:var(--green); border-color:rgba(69,224,160,.35); }
+  .pill.warn { color:#f6c67a; border-color:rgba(246,189,92,.38); }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-bottom:12px; backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:inset 0 1px 0 rgba(255,255,255,.07), 0 12px 32px rgba(0,0,0,.22); }
   h2 { font-size:16px; margin:0 0 6px; }
   .muted { color:var(--dim); font-size:13px; }
@@ -143,7 +144,7 @@
     </div>
   </section>
 
-  <footer>同一 Wi-Fi 局域网直连 · 数据不离开本地网络</footer>
+  <footer>同一 Wi-Fi 局域网直连 · 断线自动重连 · 数据不离开本地网络</footer>
 </div>
 <div id="toast"></div>
 
@@ -181,11 +182,32 @@
     if (p === 'android') return 'Android 手机';
     return '手机浏览器';
   }
+  function setConn(ok) {
+    if (!session) return;
+    var pill = $('#conn');
+    if (ok) {
+      pill.textContent = '已连接'; pill.className = 'pill ok';
+      $('#subtitle').textContent = '已配对：' + (session.serverName || '电脑') + ' · ' + (session.deviceName || defaultName());
+    } else {
+      pill.textContent = '重连中…'; pill.className = 'pill warn';
+      $('#subtitle').textContent = '电脑暂时离线，正在自动重连…';
+    }
+  }
   function api(path, opts) {
     opts = opts || {};
     var headers = Object.assign({}, opts.headers || {});
     if (session && session.token) headers['Authorization'] = 'Bearer ' + session.token;
-    return fetch(path, Object.assign({}, opts, { headers: headers })).then(function (res) {
+    var fetchOpts = Object.assign({}, opts, { headers: headers });
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var abortTimer = 0;
+    if (controller) {
+      fetchOpts.signal = controller.signal;
+      // 电脑重启 / 休眠时 TCP 可能长时间无响应：3.5 秒超时，尽快显示「重连中…」并继续重试
+      abortTimer = setTimeout(function () { try { controller.abort(); } catch (e) {} }, 3500);
+    }
+    function clearAbort() { if (abortTimer) { clearTimeout(abortTimer); abortTimer = 0; } }
+    return fetch(path, fetchOpts).then(function (res) {
+      clearAbort();
       return res.text().then(function (txt) {
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
@@ -195,8 +217,14 @@
           if (res.status === 401 && path !== '/api/v1/pair') { logout(true); }
           throw err;
         }
+        if (session && $('#mainView') && !$('#mainView').hidden) setConn(true);
         return data;
       });
+    }).catch(function (e) {
+      clearAbort();
+      // 网络错误 / 超时（电脑重启 / 休眠 / 临时离线）：保留会话与令牌，界面提示「重连中…」，轮询会自动重试
+      if ((!e || !e.status) && session && $('#mainView') && !$('#mainView').hidden) setConn(false);
+      throw e;
     });
   }
   function showPair(message, isError) {
@@ -210,12 +238,12 @@
     if (!message) { hint.textContent = '扫描电脑端二维码可自动配对'; }
     if (!session) $('#nameInput').value = localStorage.getItem('qt_share_name') || defaultName();
   }
-  function showMain() {
+  function showMain(online) {
     $('#pairView').hidden = true;
     $('#mainView').hidden = false;
-    $('#conn').textContent = '已连接'; $('#conn').className = 'pill ok';
-    $('#subtitle').textContent = '已配对：' + (session.serverName || '电脑') + ' · ' + (session.deviceName || defaultName());
-    fetchOutbox(); startPolling();
+    setConn(online !== false);
+    if (online !== false) fetchOutbox();
+    startPolling();
   }
   function logout(silent) {
     saveSession(null); stopPolling();
@@ -276,14 +304,24 @@
     });
   }
 
-  function tryRestore() {
-    if (!session || !session.token) { showPair('', false); return; }
+  function tryRestore(fallbackSecret) {
+    if (!session || !session.token) {
+      if (fallbackSecret) pairWithQrToken(fallbackSecret);
+      else showPair('', false);
+      return;
+    }
+    // 已有会话：先进入主界面并显示连接状态；电脑重启 / 休眠时保持会话，自动重连
+    showMain(true);
     api('/api/v1/ping').then(function (res) {
       session.serverName = res.serverName || session.serverName;
       session.deviceName = res.deviceName || session.deviceName;
-      showMain();
+      saveSession(session);
+      setConn(true);
     }).catch(function (e) {
-      if (e.status !== 401) { showPair('无法连接电脑：' + (e.message || '请确认手机与电脑在同一 Wi-Fi，且电脑端快传已启动'), true); }
+      if (e && e.status === 401) {
+        if (fallbackSecret) pairWithQrToken(fallbackSecret);
+        else logout(true);
+      }
     });
   }
 
@@ -382,12 +420,14 @@
   }
 
   // ---------- 电脑发来 ----------
+  var outboxBusy = false;
   function fetchOutbox() {
-    if (!session) return;
+    if (!session || outboxBusy) return;
+    outboxBusy = true;
     api('/api/v1/outbox').then(function (data) {
       outboxItems = (data && data.items) || [];
       renderOutbox();
-    }).catch(function () {});
+    }).catch(function () {}).then(function () { outboxBusy = false; });
   }
   function renderOutbox() {
     var list = $('#outList');
@@ -483,8 +523,13 @@
   $('#imageInput').addEventListener('change', function () { onFilesPicked(this, 'image'); });
   $('#fileInput').addEventListener('change', function () { onFilesPicked(this, 'file'); });
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && session) { fetchOutbox(); startPolling(); } else if (document.hidden) { stopPolling(); }
+    if (!document.hidden && session) {
+      if ($('#mainView').hidden) showMain(true); else fetchOutbox();
+      startPolling();
+    } else if (document.hidden) { stopPolling(); }
   });
+  window.addEventListener('online', function () { if (session && !document.hidden && !$('#mainView').hidden) fetchOutbox(); });
+  window.addEventListener('pageshow', function () { if (session && !document.hidden && !$('#mainView').hidden) fetchOutbox(); });
   if (navigator.clipboard && navigator.clipboard.readText) {
     var pb = $('#pasteBtn'); pb.hidden = false;
     pb.addEventListener('click', function () {
@@ -501,9 +546,10 @@
     if (m && m[1]) {
       var token = decodeURIComponent(m[1]);
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
-      pairWithQrToken(token);
+      // 固定配对链接：已有有效会话时直接复用（不再新增设备记录）；失效或无会话时才真正配对
+      tryRestore(token);
     } else {
-      tryRestore();
+      tryRestore('');
     }
   })();
 })();

@@ -308,4 +308,4 @@ The current static registry is a deliberate trade-off: one tiny installer, offli
 - replace the static `view` field with a validated dynamic import + manifest schema;
 - store external plugins in their own data directory with explicit permission declarations.
 
-That is tracked in `docs/ROADMAP.md` after v0.8.0. Until then, the fastest way to add a tool is to follow this guide and submit a PR—or ask your AI coding agent to do it for you.
+That is tracked in `docs/ROADMAP.md` after v0.9.0. Until then, the fastest way to add a tool is to follow this guide and submit a PR—or ask your AI coding agent to do it for you.

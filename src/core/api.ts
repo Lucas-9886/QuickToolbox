@@ -91,6 +91,7 @@ export const api = {
     call<QuickshareStatus>("quickshare_set_relay", { url, key: key ?? null, clearKey: clearKey ?? false }),
   quickshareCreateRelayRoom: () => call<QuickshareStatus>("quickshare_create_relay_room"),
   quickshareDropRelayRoom: () => call<QuickshareStatus>("quickshare_drop_relay_room"),
+  quickshareResetPair: () => call<QuickshareStatus>("quickshare_reset_pair"),
   quicksharePairDecision: (requestId: string, approve: boolean) =>
     call<QuickshareStatus>("quickshare_pair_decision", { requestId, approve }),
   quickshareInbox: () => call<ShareItem[]>("quickshare_inbox"),

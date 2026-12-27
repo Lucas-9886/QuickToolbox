@@ -12,6 +12,7 @@ use crate::store::{new_id, now_ms, Note, ShareDevice, ShareItem};
 use relay::{RelayRoomState, RelayRoomView};
 use crate::{AppState, MAIN_LABEL};
 use if_addrs::get_if_addrs;
+use mdns_sd::{ServiceDaemon, ServiceInfo};
 use qrcode::render::svg;
 use qrcode::{EcLevel, QrCode};
 use rand::Rng;
@@ -33,8 +34,13 @@ pub const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
 const MAX_INBOX: usize = 200;
 const MAX_OUTBOX: usize = 50;
-const PAIR_TTL_MS: i64 = 120_000;
 const MOBILE_HTML: &str = include_str!("mobile.html");
+
+/// 固定局域网域名：通过 mDNS 广播，IP 变化后手机收藏的地址仍然有效
+pub const MDNS_HOST_URL: &str = "quicktoolbox.local";
+const MDNS_HOST_FQDN: &str = "quicktoolbox.local.";
+const MDNS_SERVICE_TYPE: &str = "_quicktoolbox._tcp.local.";
+const MDNS_INSTANCE: &str = "QuickToolbox";
 
 // ---------------------------------------------------------------------------
 // 路径与通用工具
@@ -95,7 +101,7 @@ fn random_pair_code() -> String {
     format!("{:06}", rng.random_range(0..1_000_000u32))
 }
 
-fn constant_time_eq(a: &str, b: &str) -> bool {
+pub(crate) fn constant_time_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
         return false;
@@ -318,9 +324,77 @@ fn sanitize_platform(raw: &str) -> String {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]
-struct PairCred {
-    value: String,
-    expires_at: i64,
+struct MdnsAdvert {
+    daemon: ServiceDaemon,
+    fullname: String,
+}
+
+/// 停止并释放 mDNS 广播（关闭服务 / 切换端口 / 退出时调用）
+fn shutdown_mdns(advert: Option<MdnsAdvert>) {
+    if let Some(ad) = advert {
+        let _ = ad.daemon.unregister(&ad.fullname);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            let _ = ad.daemon.shutdown();
+        });
+    }
+}
+
+/// 注册固定域名 `quicktoolbox.local` 与 `_quicktoolbox._tcp.local` 服务；失败时返回 None（自动回退到 IP 地址）
+fn register_mdns(port: u16) -> Option<MdnsAdvert> {
+    let daemon = match ServiceDaemon::new() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("[QuickToolbox] mDNS 启动失败，将回退到 IP 地址: {e}");
+            return None;
+        }
+    };
+    let props = [("path", "/"), ("app", "QuickToolbox")];
+    let mut info = match ServiceInfo::new(
+        MDNS_SERVICE_TYPE,
+        MDNS_INSTANCE,
+        MDNS_HOST_FQDN,
+        "",
+        port,
+        &props[..],
+    ) {
+        Ok(info) => info.enable_addr_auto(),
+        Err(e) => {
+            eprintln!("[QuickToolbox] mDNS 服务信息构建失败: {e}");
+            let _ = daemon.shutdown();
+            return None;
+        }
+    };
+    // 固定域名不做重命名探测：始终使用 quicktoolbox.local（同网段只应运行一个 QuickToolbox）
+    info.set_requires_probe(false);
+    let fullname = info.get_fullname().to_string();
+    if let Err(e) = daemon.register(info) {
+        eprintln!("[QuickToolbox] mDNS 注册失败: {e}");
+        let _ = daemon.shutdown();
+        return None;
+    }
+    Some(MdnsAdvert { daemon, fullname })
+}
+
+/// 读取（必要时生成并持久化）固定配对凭证，返回 `(6 位配对码, 永久配对密钥)`。
+/// 它与设备令牌不同：配对凭证用于新设备首次配对，可长期不变并在界面上手动重置。
+pub(crate) fn ensure_stored_pair_credentials(state: &AppState) -> Result<(String, String), String> {
+    let mut store = state.store.lock().unwrap();
+    let q = &mut store.data.quickshare;
+    let mut changed = false;
+    if q.pair_secret.len() < 32 || !q.pair_secret.chars().all(|c| c.is_ascii_hexdigit()) {
+        q.pair_secret = random_token_hex();
+        changed = true;
+    }
+    if q.pair_code.len() != 6 || !q.pair_code.chars().all(|c| c.is_ascii_digit()) {
+        q.pair_code = random_pair_code();
+        changed = true;
+    }
+    let out = (q.pair_code.clone(), q.pair_secret.clone());
+    if changed {
+        store.save()?;
+    }
+    Ok(out)
 }
 
 #[derive(Clone)]
@@ -342,8 +416,7 @@ struct Inner {
     running: bool,
     port: u16,
     urls: Vec<String>,
-    pair_code: Option<PairCred>,
-    pair_qr: Option<PairCred>,
+    mdns: Option<MdnsAdvert>,
     pending: Vec<PendingPair>,
     shutdown: Option<oneshot::Sender<()>>,
     pair_failures: Vec<Instant>,
@@ -365,8 +438,7 @@ impl Service {
                 running: false,
                 port: 0,
                 urls: Vec::new(),
-                pair_code: None,
-                pair_qr: None,
+                mdns: None,
                 pending: Vec::new(),
                 shutdown: None,
                 pair_failures: Vec::new(),
@@ -394,8 +466,6 @@ impl Service {
         inner.port = port;
         inner.urls = urls;
         inner.shutdown = Some(shutdown);
-        inner.pair_code = None;
-        inner.pair_qr = None;
         inner.pending.clear();
         inner.pair_failures.clear();
         inner.generation = inner.generation.wrapping_add(1);
@@ -404,36 +474,59 @@ impl Service {
         true
     }
 
+    fn set_mdns(&self, advert: Option<MdnsAdvert>) {
+        let old = {
+            let mut inner = self.inner.lock().unwrap();
+            let old = inner.mdns.take();
+            inner.mdns = advert;
+            old
+        };
+        shutdown_mdns(old);
+    }
+
+    pub fn mdns_active(&self) -> bool {
+        self.inner.lock().unwrap().mdns.is_some()
+    }
+
+    pub fn clear_pending(&self) {
+        self.inner.lock().unwrap().pending.clear();
+    }
+
     fn stop(&self) -> (bool, Vec<RelayRoomState>) {
-        let mut inner = self.inner.lock().unwrap();
-        let was_running = inner.running;
-        inner.running = false;
-        if let Some(tx) = inner.shutdown.take() {
-            let _ = tx.send(());
-        }
-        inner.port = 0;
-        inner.urls.clear();
-        inner.pair_code = None;
-        inner.pair_qr = None;
-        inner.pending.clear();
-        inner.generation = inner.generation.wrapping_add(1);
-        let rooms = std::mem::take(&mut inner.relay_rooms);
-        inner.relay_error.clear();
+        let (was_running, rooms, mdns) = {
+            let mut inner = self.inner.lock().unwrap();
+            let was_running = inner.running;
+            inner.running = false;
+            if let Some(tx) = inner.shutdown.take() {
+                let _ = tx.send(());
+            }
+            inner.port = 0;
+            inner.urls.clear();
+            inner.pending.clear();
+            inner.generation = inner.generation.wrapping_add(1);
+            let rooms = std::mem::take(&mut inner.relay_rooms);
+            inner.relay_error.clear();
+            let mdns = inner.mdns.take();
+            (was_running, rooms, mdns)
+        };
+        shutdown_mdns(mdns);
         (was_running, rooms)
     }
 
     fn on_server_exit(&self) {
-        let mut inner = self.inner.lock().unwrap();
-        inner.running = false;
-        inner.port = 0;
-        inner.urls.clear();
-        inner.pair_code = None;
-        inner.pair_qr = None;
-        inner.pending.clear();
-        inner.shutdown = None;
-        inner.generation = inner.generation.wrapping_add(1);
-        inner.relay_rooms.clear();
-        inner.relay_error.clear();
+        let mdns = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.running = false;
+            inner.port = 0;
+            inner.urls.clear();
+            inner.pending.clear();
+            inner.shutdown = None;
+            inner.generation = inner.generation.wrapping_add(1);
+            inner.relay_rooms.clear();
+            inner.relay_error.clear();
+            inner.mdns.take()
+        };
+        shutdown_mdns(mdns);
     }
 
     pub fn relay_active(&self, generation: u64) -> bool {
@@ -498,38 +591,6 @@ impl Service {
         }
     }
 
-    fn ensure_pair_credentials(&self, now: i64) -> Option<(String, String, i64)> {
-        let mut inner = self.inner.lock().unwrap();
-        if !inner.running {
-            return None;
-        }
-        let expired = |c: &Option<PairCred>| c.as_ref().map(|x| x.expires_at <= now).unwrap_or(true);
-        if expired(&inner.pair_code) || expired(&inner.pair_qr) {
-            let exp = now + PAIR_TTL_MS;
-            inner.pair_code = Some(PairCred { value: random_pair_code(), expires_at: exp });
-            inner.pair_qr = Some(PairCred { value: random_token_hex(), expires_at: exp });
-        }
-        let code = inner.pair_code.as_ref()?.value.clone();
-        let qr = inner.pair_qr.as_ref()?.value.clone();
-        Some((code, qr, exp_of(&inner)))
-    }
-
-    fn consume_qr(&self, token: &str, now: i64) -> bool {
-        let mut inner = self.inner.lock().unwrap();
-        if !inner.running {
-            return false;
-        }
-        let ok = inner
-            .pair_qr
-            .as_ref()
-            .map(|c| c.expires_at > now && constant_time_eq(&c.value, token))
-            .unwrap_or(false);
-        if ok {
-            inner.pair_qr = None;
-        }
-        ok
-    }
-
     fn allow_pair_attempt(&self) -> bool {
         let mut inner = self.inner.lock().unwrap();
         let cutoff = Instant::now() - Duration::from_secs(60);
@@ -539,18 +600,6 @@ impl Service {
 
     fn record_pair_failure(&self) {
         self.inner.lock().unwrap().pair_failures.push(Instant::now());
-    }
-
-    fn verify_code(&self, code: &str, now: i64) -> bool {
-        let inner = self.inner.lock().unwrap();
-        if !inner.running {
-            return false;
-        }
-        inner
-            .pair_code
-            .as_ref()
-            .map(|c| c.expires_at > now && constant_time_eq(&c.value, code.trim()))
-            .unwrap_or(false)
     }
 
     fn create_pending(&self, name: &str, platform: &str, now: i64) -> Result<String, String> {
@@ -639,15 +688,6 @@ impl Service {
     }
 }
 
-fn exp_of(inner: &Inner) -> i64 {
-    inner
-        .pair_code
-        .as_ref()
-        .map(|c| c.expires_at)
-        .or_else(|| inner.pair_qr.as_ref().map(|c| c.expires_at))
-        .unwrap_or(0)
-}
-
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingPairView {
@@ -671,10 +711,17 @@ pub struct ShareStatus {
     pub running: bool,
     pub enabled: bool,
     pub port: u16,
+    /// 局域网 IP 访问地址（备用）
     pub urls: Vec<String>,
+    /// mDNS 固定域名地址（`http://quicktoolbox.local:<port>`，mDNS 不可用时为空）
+    pub stable_url: String,
+    /// 优先展示地址：有固定域名时用固定域名，否则回退到首个 IP 地址
     pub primary_url: String,
+    /// 长期有效的配对链接（`<primary_url>/#pair=<pair_secret>`），可发给手机自动配对
     pub pair_url: String,
+    /// 长期有效的 6 位配对码（新设备输入后仍需电脑端点击「允许」）
     pub pair_code: String,
+    /// 0 表示永久有效（保留字段兼容旧前端）
     pub pair_expires_at: i64,
     pub qr_svg: String,
     pub unread: usize,
@@ -690,6 +737,15 @@ pub struct ShareStatus {
     pub relay_error: String,
 }
 
+/// 固定域名访问地址；mDNS 不可用时返回空串（调用方回退到 IP 地址）
+fn stable_url_for(port: u16, mdns_active: bool) -> String {
+    if mdns_active && port > 0 {
+        format!("http://{MDNS_HOST_URL}:{port}")
+    } else {
+        String::new()
+    }
+}
+
 fn status_snapshot(app: &AppHandle, state: &AppState) -> ShareStatus {
     let (enabled, unread, device_count, relay_url, relay_key_set) = {
         let store = state.store.lock().unwrap();
@@ -701,22 +757,20 @@ fn status_snapshot(app: &AppHandle, state: &AppState) -> ShareStatus {
             !store.data.quickshare.relay_key.trim().is_empty(),
         )
     };
-    let now = now_ms();
     let (running, port, urls) = state.quickshare.server_meta();
     let pending_pairs = state.quickshare.pending_views();
-    let (pair_code, pair_url_token, pair_expires_at) = if running {
-        state
-            .quickshare
-            .ensure_pair_credentials(now)
-            .map(|(c, t, e)| (c, Some(t), e))
-            .unwrap_or_default()
+    let (pair_code, pair_secret) = if running {
+        ensure_stored_pair_credentials(state).unwrap_or_default()
     } else {
-        (String::new(), None, 0)
+        (String::new(), String::new())
     };
-    let primary_url = urls.first().cloned().unwrap_or_default();
-    let pair_url = match (&pair_url_token, primary_url.is_empty()) {
-        (Some(token), false) => format!("{primary_url}/#pair={token}"),
-        _ => String::new(),
+    let stable_url = if running { stable_url_for(port, state.quickshare.mdns_active()) } else { String::new() };
+    let ip_url = urls.first().cloned().unwrap_or_default();
+    let primary_url = if stable_url.is_empty() { ip_url } else { stable_url.clone() };
+    let pair_url = if pair_code.is_empty() || pair_secret.is_empty() || primary_url.is_empty() {
+        String::new()
+    } else {
+        format!("{primary_url}/#pair={pair_secret}")
     };
     let qr_svg = if pair_url.is_empty() { String::new() } else { make_qr_svg(&pair_url) };
     let files = files_dir(app);
@@ -725,10 +779,11 @@ fn status_snapshot(app: &AppHandle, state: &AppState) -> ShareStatus {
         enabled,
         port,
         urls,
+        stable_url,
         primary_url,
         pair_url,
         pair_code,
-        pair_expires_at,
+        pair_expires_at: 0,
         qr_svg,
         unread,
         device_count,
@@ -842,6 +897,8 @@ pub async fn start_server(app: AppHandle) -> Result<ShareStatus, String> {
     if !state.quickshare.set_started(port, urls, tx) {
         return Ok(status_snapshot(&app, &state));
     }
+    // 广播固定域名 quicktoolbox.local（失败时自动回退到 IP 地址，不影响服务）
+    state.quickshare.set_mdns(register_mdns(port));
     let ctx = server::ServerCtx { app: app.clone() };
     let router = server::router(ctx);
     let poll_gen = state.quickshare.current_generation();
@@ -864,6 +921,21 @@ pub async fn start_server(app: AppHandle) -> Result<ShareStatus, String> {
             eprintln!("[QuickToolbox] QuickShare server stopped: {e}");
         }
     });
+    let _ = app.emit("quickshare-changed", ());
+    Ok(status_snapshot(&app, &state))
+}
+
+/// 重置固定配对凭证：旧二维码 / 配对链接 / 配对码立即失效（已配对设备的令牌保持不变）
+#[tauri::command]
+pub fn quickshare_reset_pair(app: AppHandle, state: State<AppState>) -> Result<ShareStatus, String> {
+    {
+        let mut store = state.store.lock().unwrap();
+        let q = &mut store.data.quickshare;
+        q.pair_secret = random_token_hex();
+        q.pair_code = random_pair_code();
+        store.save()?;
+    }
+    state.quickshare.clear_pending();
     let _ = app.emit("quickshare-changed", ());
     Ok(status_snapshot(&app, &state))
 }
@@ -1688,6 +1760,10 @@ mod tests {
     fn token_hash_constant_time_and_device_lookup() {
         let token = random_token_hex();
         assert_eq!(token.len(), 64);
+        assert_eq!(stable_url_for(17890, true), "http://quicktoolbox.local:17890");
+        assert_eq!(stable_url_for(17890, false), "");
+        assert_eq!(stable_url_for(0, true), "");
+        assert_eq!(random_pair_code().len(), 6);
         let hash = sha256_hex(token.as_bytes());
         assert_eq!(hash.len(), 64);
         assert!(constant_time_eq(&hash, &sha256_hex(token.as_bytes())));

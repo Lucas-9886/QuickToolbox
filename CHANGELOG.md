@@ -2,6 +2,36 @@
 
 本文件记录 QuickToolbox 每个版本的变更。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)：`主版本.次版本.修订号`。
 
+## [0.9.0] - 2026-12-27
+
+「快传常连」版本：解决电脑重启或过一段时间后手机快传断连、需要反复扫码配对的问题，让长期放在家里的手机保持稳定连接。
+
+### 修复 · 手机断连的三个根因
+
+- **局域网 IP 变化导致会话失效**：电脑 Wi-Fi 走 DHCP（例如当前 `192.168.2.38`），路由器重启 / 租约变化后 IP 可能改变；手机收藏的旧 IP 地址打不开，且手机浏览器 `localStorage` 按 origin 隔离，新 IP 等于重新配对。
+- **二维码 / 配对码 120 秒轮换**：旧二维码、旧配对链接与 6 位配对码很快作废，无法收藏长期入口。
+- **手机页缺少真正的断线重连**：网络错误时只跳回配对页或静默吞错，`fetch` 无超时，电脑关机时页面可能长时间假装「已连接」。
+
+### 新增 · 固定域名 + 固定配对凭证
+
+- **mDNS 固定域名 `quicktoolbox.local`**：新增 `mdns-sd 0.23.1` 依赖，局域网快传启动后广播 `_quicktoolbox._tcp.local.` 与 `quicktoolbox.local` A 记录（`enable_addr_auto`，随网卡地址变化自动更新），手机使用固定地址 `http://quicktoolbox.local:<端口>`。电脑重启 / DHCP 换 IP 后域名自动指向新 IP，手机 origin 与会话保持不变；iOS 与 Android（2021-11 后 DNS Resolver 更新）原生支持 `.local`，局域网 IP 仍作为「IP 备用」与回退地址保留。
+- **固定二维码与固定配对链接**：`QuickshareData` 新增 `pairSecret`（64 位 hex）与 `pairCode`（固定 6 位），首次生成后持久化到 `data.json`；二维码与 `pairUrl = http://quicktoolbox.local:<端口>/#pair=<pairSecret>` 长期有效、可重复使用，不再 120 秒过期（`pairExpiresAt = 0`）。`mode:"qr"` 改为常量时间校验持久密钥，`mode:"code"` 仍要求电脑端点击「允许」。
+- **手动「重置」**：新增命令 `quickshare_reset_pair` 与界面配对码行右侧「重置」按钮（带确认提示），即时轮换 `pairSecret` 与 `pairCode` 并清空待确认请求；旧二维码 / 链接 / 配对码立即 401，但已配对设备的独立令牌保持不变、不会掉线。
+- **状态与界面**：`ShareStatus` 新增 `stableUrl`；`primaryUrl` 优先使用固定域名（mDNS 不可用时自动回退首个 IP），`urls` 保留 IP 列表。PC 端配对卡改为「固定二维码 · 长期有效 · 重启或换 IP 免重扫」、地址栏显示 `quicktoolbox.local:17890`、IP 备用芯片可点击复制、提示路由器绑定固定 IP；顶栏与复制按钮均使用固定地址。移除 120 秒倒计时进度条与到点刷新逻辑。
+
+### 新增 · 手机页自动重连
+
+- `mobile.html` 会话令牌（`localStorage['qt_share_session_v1']`）在固定域名 origin 下长期保留；仅收到 401 才清除会话回到配对页。
+- `api()` 增加 3.5 秒 `AbortController` 超时；网络错误 / 超时只把顶部状态切为琥珀色「重连中…」并显示「电脑暂时离线，正在自动重连…」，保持主界面、输入内容与发送页，不退回配对页。
+- 轮询（2.5 秒，避免重叠请求）与 `visibilitychange` / `online` / `pageshow` 事件自动重试，任意成功请求立即恢复「已连接」；后端重启后无需刷新或重新配对。
+- 打开固定配对链接时若已有有效会话，先 `ping` 复用现有设备令牌，不重复新增设备记录；会话失效时才用固定密钥重新配对。全流程手机会话与电脑端操作无缝衔接。
+
+### 测试与验证
+
+- `.\scripts\check.ps1` 通过：`vue-tsc --noEmit` 0 错误、Vite 构建通过、`cargo test --lib` **27/27**（`quickshare` 测试新增 `stable_url_for` 断言）。
+- 真机 + 无头 Chrome 端到端测试 **36/36** 通过：mDNS 查询 `quicktoolbox.local` 从 WLAN 接口返回电脑局域网 IP；固定二维码 / 链接重复配对成功、错误密钥 401、固定配对码经电脑允许后发放令牌；无头 Chrome 390×844 直接打开 `http://quicktoolbox.local:17890/#pair=…` 自动配对并写入会话；重开同一固定链接复用会话且不新增设备；**真实结束电脑端应用进程**后手机页保持主界面并进入「重连中…」，**重新启动应用**后快传恢复在相同端口与固定地址、配对链接与配对码不变，手机自动回到「已连接」且令牌不变、成功继续发送文字；重置配对凭证后旧链接 401、已配对手机仍可用、新链接可配对；主界面与手机页零 JS 异常。
+- 文档：README / README.zh-CN、ARCHITECTURE、DEV_GUIDE、ROADMAP 同步更新。
+
 ## [0.8.2] - 2026-12-25
 
 「启动弹出窗口」修复版本：修复手动双击启动应用时主窗口不弹出、直接隐藏到系统托盘小图标的问题。

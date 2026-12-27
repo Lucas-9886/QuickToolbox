@@ -167,11 +167,17 @@ export interface QuickshareStatus {
   running: boolean;
   enabled: boolean;
   port: number;
+  /** 局域网 IP 访问地址（备用） */
   urls: string[];
+  /** mDNS 固定域名地址 http://quicktoolbox.local:<port>；mDNS 不可用时为空串 */
+  stableUrl: string;
+  /** 优先展示地址：有固定域名时是固定域名，否则回退首个 IP 地址 */
   primaryUrl: string;
-  /** 一次性配对链接（含二维码令牌，120 秒内有效），可发给手机直接打开自动配对 */
+  /** 长期有效的配对链接（含永久配对密钥），可发给手机自动配对 */
   pairUrl: string;
+  /** 长期有效的 6 位配对码（新设备输入后仍需电脑确认） */
   pairCode: string;
+  /** 0 表示永久有效（兼容字段） */
   pairExpiresAt: number;
   qrSvg: string;
   unread: number;

@@ -212,6 +212,10 @@ pub struct QuickshareData {
     pub relay_url: String,
     /// 远程中转站访问密钥（仅电脑端保存与发送，不返回给前端）
     pub relay_key: String,
+    /// 固定配对密钥（用于生成长期有效的配对链接 / 二维码；为空时首次使用自动生成）
+    pub pair_secret: String,
+    /// 固定 6 位配对码（新设备输入后仍需电脑端确认；为空时首次使用自动生成）
+    pub pair_code: String,
 }
 
 impl Default for QuickshareData {
@@ -224,6 +228,8 @@ impl Default for QuickshareData {
             outbox: Vec::new(),
             relay_url: String::new(),
             relay_key: String::new(),
+            pair_secret: String::new(),
+            pair_code: String::new(),
         }
     }
 }

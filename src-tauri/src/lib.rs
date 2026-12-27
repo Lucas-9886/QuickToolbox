@@ -715,6 +715,7 @@ pub fn run() {
             quickshare::quickshare_set_relay,
             quickshare::quickshare_create_relay_room,
             quickshare::quickshare_drop_relay_room,
+            quickshare::quickshare_reset_pair,
             quickshare::quickshare_pair_decision,
             quickshare::quickshare_inbox,
             quickshare::quickshare_outbox,
